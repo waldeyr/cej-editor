@@ -1,5 +1,5 @@
+import { alternativeFileName, fileNameFromInput, suggestedFileName } from './SaveAsModal';
 import { describe, it, expect } from 'vitest';
-import { fileNameFromInput, suggestedFileName } from './SaveAsModal';
 
 describe('nome do arquivo do ato', () => {
   /*
@@ -29,5 +29,15 @@ describe('nome do arquivo do ato', () => {
   it('não devolve nome nenhum quando não há o que salvar', () => {
     expect(fileNameFromInput('   ')).toBe('');
     expect(fileNameFromInput('.html')).toBe('');
+  });
+});
+
+describe('alternativeFileName', () => {
+  it('acrescenta o sufixo de leitura antes da extensão', () => {
+    expect(alternativeFileName('lei-123.html')).toBe('lei-123_new.html');
+  });
+
+  it('normaliza extensões HTML legadas para o HTML alternativo', () => {
+    expect(alternativeFileName('lei-123.HTM')).toBe('lei-123_new.html');
   });
 });

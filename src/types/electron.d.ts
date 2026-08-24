@@ -8,12 +8,14 @@ declare global {
       saveFile: (
         content: Uint8Array | string,
         defaultName: string,
-        caminhoAtual?: string
+        caminhoAtual?: string,
+        contentAlternativo?: Uint8Array | string
       ) => Promise<{ ok: boolean; caminho?: string; cancelado?: boolean; erro?: string }>;
       /** Grava por cima do arquivo de origem, sem diálogo. */
       gravarArquivo?: (
         caminho: string,
-        content: Uint8Array | string
+        content: Uint8Array | string,
+        contentAlternativo?: Uint8Array | string
       ) => Promise<{ ok: boolean; erro?: string }>;
       openFile: () => Promise<{ filePath: string; buffer: Uint8Array } | null>;
       openRecentFile?: (caminho: string) => Promise<{ filePath: string; buffer: Uint8Array } | null>;

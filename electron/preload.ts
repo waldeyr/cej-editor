@@ -1,11 +1,15 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
 contextBridge.exposeInMainWorld('electronAPI', {
-  saveFile: (content: Uint8Array | string, defaultName: string, caminhoAtual?: string) =>
-    ipcRenderer.invoke('dialog:saveFile', content, defaultName, caminhoAtual),
+  saveFile: (
+    content: Uint8Array | string,
+    defaultName: string,
+    caminhoAtual?: string,
+    contentAlternativo?: Uint8Array | string
+  ) => ipcRenderer.invoke('dialog:saveFile', content, defaultName, caminhoAtual, contentAlternativo),
   /** Grava por cima do arquivo de onde o ato veio, sem diálogo. */
-  gravarArquivo: (caminho: string, content: Uint8Array | string) =>
-    ipcRenderer.invoke('arquivo:gravar', caminho, content),
+  gravarArquivo: (caminho: string, content: Uint8Array | string, contentAlternativo?: Uint8Array | string) =>
+    ipcRenderer.invoke('arquivo:gravar', caminho, content, contentAlternativo),
   openFile: () => ipcRenderer.invoke('dialog:openFile'),
   openRecentFile: (caminho: string) => ipcRenderer.invoke('arquivo:abrirRecente', caminho),
   fetchUrl: (url: string) => ipcRenderer.invoke('net:fetchUrl', url),

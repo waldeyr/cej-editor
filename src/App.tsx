@@ -1,3 +1,9 @@
+import { SaveAsModal, alternativeFileName, suggestedFileName } from './components/SaveAsModal';
+import {
+  serializeToPlanaltoHtml,
+  serializeToPortalHtml,
+  deserializePlanaltoHtmlToDocument,
+} from './parser/htmlSerializer';
 import React, { useState, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useCallback } from 'react';
 import { Toolbar, TextCommand } from './components/Toolbar';
 import { BarraDeAbas } from './components/BarraDeAbas';
@@ -9,7 +15,6 @@ import { LinkModal } from './components/LinkModal';
 import { OpenUrlModal } from './components/OpenUrlModal';
 import { DocumentTitleModal } from './components/DocumentTitleModal';
 import { InsertTableModal } from './components/InsertTableModal';
-import { SaveAsModal, suggestedFileName } from './components/SaveAsModal';
 import {
   LegislativeDocument,
   LegislativeBlock,
@@ -19,7 +24,6 @@ import {
 } from './types/legislative';
 import { parseRtfToLegislativeDocument } from './parser/rtfParser';
 import { parseDocBinarioToLegislativeDocument } from './parser/docParser';
-import { serializeToPlanaltoHtml, deserializePlanaltoHtmlToDocument } from './parser/htmlSerializer';
 import { completarEmentaDoDocx, prepararHtmlDeImportacao } from './parser/docxHtml';
 import { detectarFormatoDeImportacao } from './parser/importFormat';
 import { diagnosticarImportacao, erroDeTamanhoDeImportacao } from './parser/importDiagnostics';
@@ -601,9 +605,9 @@ export const App: React.FC = () => {
    * De que arquivo o ato veio — e se é para lá que "Salvar" o devolve.
    *
    * Só o HTML ganha caminho. Um `.rtf` ou `.doc` **importado** fica com o nome,
-   * que é o que a aba mostra, e sem caminho de propósito: salvar grava HTML
-   * padrão Planalto, e apontar para o arquivo de origem faria "Salvar" escrever
-   * HTML por cima do RTF do redator, sem perguntar nada.
+  * que é o que a aba mostra, e sem caminho de propósito: salvar grava o HTML
+  * padrão Planalto e seu par de leitura `_new.html`; apontar para o arquivo de
+  * origem faria "Salvar" escrever HTML por cima do RTF do redator, sem perguntar nada.
    *
    * No aplicativo de mesa o caminho vem do próprio campo de arquivo. (Isto é o
    * `File.path` do Electron, que sai de cena na versão 32 em favor de
@@ -670,7 +674,7 @@ export const App: React.FC = () => {
     }
 
     if (formato === 'html') {
-      // O HTML é o único formato que "Salvar" devolve ao arquivo de origem.
+      // Só um HTML aberto recebe os dois HTMLs gerados no mesmo diretório de origem.
       openHtmlBytes(bytes, arquivo);
       return;
     }
@@ -850,9 +854,21 @@ export const App: React.FC = () => {
   ): Promise<boolean> => {
     const snapshot = currentDoc();
     const htmlContent = serializeToPlanaltoHtml(snapshot);
+    const htmlAlternativo = serializeToPortalHtml(snapshot);
     const targetEncoding = 'windows-1252';
     const bytes = encodeToBytes(htmlContent, targetEncoding, snapshot.hasBom);
+    // O Portal declara UTF-8 e pode conter caracteres que a página legada não suporta.
+    const bytesAlternativos = encodeToBytes(htmlAlternativo, 'utf-8');
     const defaultName = suggestedName || suggestedFileName(snapshot.title);
+    const baixar = (conteudo: Uint8Array, nome: string, tipo: string) => {
+      const blob = new Blob([conteudo.buffer as ArrayBuffer], { type: tipo });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = nome;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    };
 
     /*
      * O aviso é sobre o conteúdo salvo, não sobre a gravação em si — por isso
@@ -890,7 +906,7 @@ export const App: React.FC = () => {
      * arquivo o ato tinha vindo.
      */
     if (window.electronAPI?.gravarArquivo && aba.arquivo?.caminho && !perguntarOnde) {
-      const resultado = await window.electronAPI.gravarArquivo(aba.arquivo.caminho, bytes);
+      const resultado = await window.electronAPI.gravarArquivo(aba.arquivo.caminho, bytes, bytesAlternativos);
       if (resultado.ok) {
         markSaved();
         return true;
@@ -902,7 +918,12 @@ export const App: React.FC = () => {
     // 1b. Salvamento Nativo Electron: pergunta onde, e aprende o caminho.
     if (window.electronAPI) {
       try {
-        const resultado = await window.electronAPI.saveFile(bytes, defaultName, aba.arquivo?.caminho);
+        const resultado = await window.electronAPI.saveFile(
+          bytes,
+          defaultName,
+          aba.arquivo?.caminho,
+          bytesAlternativos
+        );
         if (resultado.ok && resultado.caminho) {
           markSaved({ nome: nomeDe(resultado.caminho), caminho: resultado.caminho });
           return true;
@@ -956,6 +977,9 @@ export const App: React.FC = () => {
         // sempre o são, e a asserção evita copiar o ato inteiro só para agradá-lo.
         await writable.write(bytes as unknown as FileSystemWriteChunkType);
         await writable.close();
+        // A API web entrega apenas o arquivo escolhido, sem acesso ao diretório pai.
+        // O segundo HTML segue como download, com o mesmo nome-base.
+        baixar(bytesAlternativos, alternativeFileName(fileHandle!.name), 'text/html;charset=utf-8');
         markSaved({ nome: fileHandle!.name, handle: fileHandle });
         return true;
       } catch (err) {
@@ -965,13 +989,8 @@ export const App: React.FC = () => {
 
     // 3. Fallback Download Blob
     const mimeEncoding = snapshot.declaredEncoding || (targetEncoding === 'windows-1252' ? 'iso-8859-1' : targetEncoding);
-    const blob = new Blob([bytes.buffer as ArrayBuffer], { type: `text/html;charset=${mimeEncoding}` });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = defaultName;
-    a.click();
-    URL.revokeObjectURL(url);
+    baixar(bytes, defaultName, `text/html;charset=${mimeEncoding}`);
+    baixar(bytesAlternativos, alternativeFileName(defaultName), 'text/html;charset=utf-8');
     markSaved();
     return true;
   };

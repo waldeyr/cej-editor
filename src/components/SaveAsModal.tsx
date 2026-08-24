@@ -41,6 +41,12 @@ export function suggestedFileName(title: string): string {
   return `${normalizarNome(title) || 'ato_normativo'}.html`;
 }
 
+/** Nome do HTML de leitura no Portal, ao lado do HTML Planalto original. */
+export function alternativeFileName(fileName: string): string {
+  const base = fileName.replace(/\.html?$/i, '');
+  return `${base || 'ato_normativo'}_new.html`;
+}
+
 /**
  * O que o redator digitou virando nome de arquivo.
  *
@@ -111,8 +117,9 @@ export const SaveAsModal: React.FC<SaveAsModalProps> = ({ isOpen, suggested, onS
             />
 
             <p className="text-lista text-texto-fraco">
-              O ato é gravado em HTML no padrão Planalto, na codificação que a barra de estado
-              anuncia. Será salvo como <span className="text-texto">{fileName || '—'}</span>.
+              O ato será salvo no padrão Planalto e em uma versão de leitura para o Portal:
+              {' '}<span className="text-texto">{fileName || '—'}</span> e{' '}
+              <span className="text-texto">{fileName ? alternativeFileName(fileName) : '—'}</span>.
             </p>
           </div>
 

@@ -228,6 +228,23 @@ app.on('window-all-closed', () => {
 const paraBuffer = (content: Uint8Array | string) =>
   typeof content === 'string' ? Buffer.from(content, 'utf-8') : Buffer.from(content);
 
+/** O HTML de leitura acompanha o HTML Planalto no mesmo diretório. */
+const caminhoAlternativo = (caminho: string) => {
+  const partes = path.parse(caminho);
+  return path.join(partes.dir, `${partes.name}_new.html`);
+};
+
+function gravarComAlternativo(
+  caminho: string,
+  content: Uint8Array | string,
+  contentAlternativo?: Uint8Array | string
+): void {
+  fs.writeFileSync(caminho, paraBuffer(content));
+  if (contentAlternativo !== undefined) {
+    fs.writeFileSync(caminhoAlternativo(caminho), paraBuffer(contentAlternativo));
+  }
+}
+
 /*
  * A janela que pediu o diálogo — e não uma referência global.
  *
@@ -257,7 +274,13 @@ ipcMain.handle('atos:listarAbertos', (event): AtoAberto[] =>
  */
 ipcMain.handle(
   'dialog:saveFile',
-  async (event, content: Uint8Array | string, defaultName: string, caminhoAtual?: string) => {
+  async (
+    event,
+    content: Uint8Array | string,
+    defaultName: string,
+    caminhoAtual?: string,
+    contentAlternativo?: Uint8Array | string
+  ) => {
     const janela = janelaDe(event);
     if (!janela) return { ok: false };
 
@@ -272,7 +295,7 @@ ipcMain.handle(
     if (canceled || !filePath) return { ok: false, cancelado: true };
 
     try {
-      fs.writeFileSync(filePath, paraBuffer(content));
+      gravarComAlternativo(filePath, content, contentAlternativo);
       return { ok: true, caminho: filePath };
     } catch (error) {
       return { ok: false, erro: error instanceof Error ? error.message : 'Não foi possível gravar.' };
@@ -281,13 +304,15 @@ ipcMain.handle(
 );
 
 /** Grava por cima do arquivo de onde o ato veio, sem perguntar nada. */
-ipcMain.handle('arquivo:gravar', async (_event, caminho: string, content: Uint8Array | string) => {
+ipcMain.handle(
+  'arquivo:gravar',
+  async (_event, caminho: string, content: Uint8Array | string, contentAlternativo?: Uint8Array | string) => {
   if (!caminho || !path.isAbsolute(caminho)) {
     return { ok: false, erro: 'Caminho de arquivo inválido.' };
   }
 
   try {
-    fs.writeFileSync(caminho, paraBuffer(content));
+    gravarComAlternativo(caminho, content, contentAlternativo);
     return { ok: true };
   } catch (error) {
     return { ok: false, erro: error instanceof Error ? error.message : 'Não foi possível gravar.' };

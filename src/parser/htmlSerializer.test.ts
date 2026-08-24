@@ -3,6 +3,7 @@ import { LegislativeBlock, LegislativeDocument } from '../types/legislative';
 import {
   deserializePlanaltoHtmlToDocument,
   serializeBlockToHtml,
+  serializeToPortalHtml,
   serializeToPlanaltoHtml,
 } from './htmlSerializer';
 import { visibleTextOfHtml } from './inlineHtml';
@@ -60,6 +61,36 @@ describe('ementa', () => {
     expect(paragrafo).toBeDefined();
     expect(paragrafo).toContain(doc.ementa);
     expect(paragrafo).not.toContain('text-indent');
+  });
+});
+
+describe('exportação para o Portal da Legislação', () => {
+  const artigo: LegislativeBlock = {
+    id: 'artigo-1',
+    type: 'ARTIGO',
+    numberLabel: 'Art. 1º',
+    linkName: 'art1',
+    content: 'A <b>norma</b> remete ao <a href="#art2">art. 2º</a>.',
+    rawText: 'A norma remete ao art. 2º.',
+  };
+
+  it('cria uma página responsiva com sumário e conserva a marcação do ato', () => {
+    const html = serializeToPortalHtml({ ...doc, blocks: [artigo] });
+
+    expect(html).toContain('<meta charset="UTF-8">');
+    expect(html).toContain('<header class="cabecalho">');
+    expect(html).toContain('<nav class="sumario" aria-label="Sumário de artigos">');
+    expect(html).toContain('<a href="#art1">Art. 1º</a>');
+    expect(html).toContain('<p id="art1" class="dispositivo dispositivo--artigo"');
+    expect(html).toContain('<b>norma</b>');
+    expect(html).toContain('<a href="#art2">art. 2º</a>');
+  });
+
+  it('não permite que marcação do título escape para os metadados', () => {
+    const html = serializeToPortalHtml({ ...doc, title: 'Lei <b>segura</b>' });
+
+    expect(html).toContain('<title>Lei segura - Presidência da República</title>');
+    expect(html).not.toContain('<title>Lei <b>segura</b>');
   });
 });
 
