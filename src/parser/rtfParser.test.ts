@@ -36,6 +36,64 @@ describe('RTF Legislative Parser & HTML Serializer', () => {
     expect(tableBlocks[0].tableRows?.length).toBeGreaterThanOrEqual(2);
   });
 
+  it('mantém um link por linha (\\par) dentro de uma célula de tabela comum, em vez de colá-los com espaço', () => {
+    // Tabela sem epígrafe antes dela não é reconhecida como a de abertura do
+    // ato (ver teste seguinte) e vira bloco de TABELA comum — mas mesmo assim
+    // o conteúdo da célula não pode colar os parágrafos numa linha só: é a
+    // mesma convenção que a tabela de abertura do HTML/`.docx` guarda com
+    // `<br>` entre os links.
+    const rtfSample = `{\\rtf1 \\trowd \\cellx3000\\cellx6000 \\pard\\intbl Texto compilado\\par Vigencia\\par Vide Lei 12702\\cell Dispoe sobre o regime.\\cell \\row \\par DECRETO N. 13090\\par O PRESIDENTE DA REPUBLICA\\par DECRETA:\\par Art. 1. Texto.}`;
+
+    const doc = parseRtfToLegislativeDocument(rtfSample);
+    const tabela = doc.blocks.find((b) => b.type === 'TABELA');
+
+    expect(tabela?.content).toContain('Texto compilado<br>Vigencia<br>Vide Lei 12702');
+    expect(tabela?.content).not.toMatch(/compilado Vigencia|Vigencia Vide/);
+  });
+
+  it('reconhece a tabela de abertura logo depois da epígrafe: avisos e ementa, não um bloco de TABELA', () => {
+    // A forma real de um ato: epígrafe, depois a tabela com os links à
+    // esquerda e a ementa à direita — a mesma tabela que
+    // `deserializePlanaltoHtmlToDocument` já reconhece no HTML/`.docx`. Sem
+    // isto, essa tabela virava um bloco de TABELA solto no corpo do ato, e os
+    // links e a ementa desapareciam dos campos que a folha lhes reserva.
+    const rtfSample = `{\\rtf1 DECRETO N. 13090\\par \\trowd \\cellx3000\\cellx6000 \\pard\\intbl Texto compilado\\par Vigencia\\par Vide Lei 12702\\cell Dispoe sobre o regime juridico dos servidores.\\cell \\row \\pard O PRESIDENTE DA REPÚBLICA\\par DECRETA:\\par Art. 1. Texto.}`;
+
+    const doc = parseRtfToLegislativeDocument(rtfSample);
+
+    expect(doc.ementa).toBe('Dispoe sobre o regime juridico dos servidores.');
+    expect(doc.avisosPreliminares).toBe('Texto compilado<br>Vigencia<br>Vide Lei 12702');
+    expect(doc.blocks.some((b) => b.type === 'TABELA')).toBe(false);
+    expect(doc.blocks.some((b) => b.type === 'ARTIGO')).toBe(true);
+  });
+
+  it('não confunde uma tabela comum do corpo do ato com a tabela de abertura', () => {
+    // A tabela CÓDIGO/QTD/VALOR aparece depois de DECRETA e de um Art. 1º —
+    // bem longe da epígrafe — e nenhuma célula dela é uma sentença em caixa
+    // mista. Precisa continuar virando bloco de TABELA, não avisos/ementa.
+    const rtfSample = `{\\rtf1 DECRETO N. 13090\\par Dispoe sobre tabela.\\par O PRESIDENTE DA REPUBLICA\\par DECRETA:\\par Art. 1. Ficam remanejados os cargos.\\par \\trowd \\cell CODIGO \\cell QTD \\cell VALOR \\row \\trowd \\cell CCE 1.17 \\cell 2 \\cell 15,98 \\row}`;
+
+    const doc = parseRtfToLegislativeDocument(rtfSample);
+
+    expect(doc.blocks.some((b) => b.type === 'TABELA')).toBe(true);
+    expect(doc.avisosPreliminares).toBeUndefined();
+  });
+
+  it('não confunde uma linha de uma célula só (só links, sem ementa ao lado) com a tabela de abertura', () => {
+    // "Vide Lei 12702" também é caixa mista e tem espaço — passaria pelo
+    // mesmo crivo que reconhece a ementa, se a função aceitasse uma célula
+    // só. Sem a ementa ao lado para diferenciar, isto teria virado ementa
+    // por engano. Continua virando bloco de TABELA, como antes desta função
+    // existir — nada pior do que já era.
+    const rtfSample = `{\\rtf1 DECRETO N. 13090\\par \\trowd \\cellx3000 \\pard\\intbl Vide Lei 12702\\cell \\row \\pard O PRESIDENTE DA REPÚBLICA\\par DECRETA:\\par Art. 1. Texto.}`;
+
+    const doc = parseRtfToLegislativeDocument(rtfSample);
+
+    expect(doc.blocks.some((b) => b.type === 'TABELA')).toBe(true);
+    expect(doc.ementa).toBe('');
+    expect(doc.avisosPreliminares).toBeUndefined();
+  });
+
   it('deve validar um documento sem erros de sequenciamento de artigos', () => {
     const rtfSample = `{\\rtf1 DECRETO N\\'ba 10.000\\par Disp\\'f5e sobre o ato.\\par O PRESIDENTE DA REP\\'daBLICA\\par DECRETA:\\par Art. 1\\'ba Artigo um.\\par Art. 2\\'ba Artigo dois.\\par Bras\\'edlia, 2026.\\par LULA}`;
     const doc = parseRtfToLegislativeDocument(rtfSample);

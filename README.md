@@ -95,8 +95,8 @@ npm run build:desktop
 ```
 
 Os artefatos gerados serão salvos no diretório `dist-desktop/`, com a versão no nome
-de cada arquivo — `CEJ-EDITOR-0.2.0.dmg`, `CEJ-EDITOR Setup 0.2.0.exe`,
-`CEJ-EDITOR-0.2.0.AppImage` e assim por diante.
+de cada arquivo — `CEJ-EDITOR-0.3.2.dmg`, `CEJ-EDITOR Setup 0.3.2.exe`,
+`CEJ-EDITOR-0.3.2.AppImage` e assim por diante.
 
 #### Gerar cada distribuição individualmente
 
@@ -134,7 +134,7 @@ que roda em executores nativos de cada plataforma.
 
 ## Versão e Publicação
 
-A versão corrente é a **v0.2**, declarada como `0.2.0` no `package.json`. A numeração
+A versão corrente é a **v0.3.2**, declarada como `0.3.2` no `package.json`. A numeração
 foi reiniciada abaixo de 1.0 para refletir a maturidade real do editor: a marca 1.0
 fica reservada para quando o ciclo completo — importar, redigir, validar e exportar —
 estiver homologado pela área técnica.
@@ -142,14 +142,14 @@ estiver homologado pela área técnica.
 Uma versão é publicada empurrando uma tag `vX.Y.Z` igual à versão do `package.json`:
 
 ```bash
-# 1. Ajustar a versão no package.json (por exemplo, 0.2.0)
+# 1. Ajustar a versão no package.json (por exemplo, 0.3.2)
 # 2. Registrar o commit da versão
-git commit -am "v0.2"
+git commit -am "v0.3.2"
 
 # 3. Criar e empurrar a tag
-git tag -a v0.2.0 -m "CEJ-EDITOR v0.2"
+git tag -a v0.3.2 -m "CEJ-EDITOR v0.3.2"
 git push origin main
-git push origin v0.2.0
+git push origin v0.3.2
 ```
 
 A tag dispara o fluxo `.github/workflows/release.yml`, que compila em Windows, Linux e

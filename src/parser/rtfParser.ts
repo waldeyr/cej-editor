@@ -749,6 +749,9 @@ export function parseTokensToLegislativeDocument(tokens: RtfToken[]): Legislativ
   let epigrafeLines: string[] = [];
   let ementaLines: string[] = [];
   let preambuloLines: string[] = [];
+  // Célula esquerda da tabela de abertura ("Vide", "Texto compilado",
+  // "Índice"…) — ver `pareceTabelaDeAberturaDoAto`.
+  let avisosPreliminares = '';
   // Vazio até o arquivo a trazer: a MPV não decreta — a ordem dela mora no fim
   // do preâmbulo ("… com força de lei:") — e um "DECRETA:" de reserva seria
   // texto inventado no ato do redator (invariante 9).
@@ -912,6 +915,33 @@ export function parseTokensToLegislativeDocument(tokens: RtfToken[]): Legislativ
     return result;
   }
 
+  /*
+   * A tabela de abertura de um ato real — links à esquerda ("Vide", "Texto
+   * compilado", "Índice"…), ementa à direita — é a única tabela que aparece
+   * logo depois da epígrafe, antes de qualquer outra coisa. Sem reconhecê-la
+   * aqui, ela virava um bloco de TABELA solto no corpo do ato, com os links e
+   * a ementa perdidos dos campos que a folha desenha para eles — os mesmos
+   * campos que o leitor de HTML/`.docx` já preenche a partir dessa tabela
+   * (`deserializePlanaltoHtmlToDocument`).
+   *
+   * A ementa é o que decide: uma célula em caixa mista, nunca inteira em
+   * maiúsculas como o resto do que aparece nesta janela do ato (epígrafe,
+   * títulos). Uma linha só, exatamente duas células, e `ementaLines` ainda
+   * vazio — a mesma tabela não se reconhece duas vezes.
+   *
+   * Exatamente duas, não "até duas": uma linha de uma célula só é, nesta
+   * janela do ato, quase sempre os links sem ementa ao lado — e o texto deles
+   * também pode vir em caixa mista ("Vide Lei nº..."), passando pelo mesmo
+   * crivo. Sem a ementa ao lado para diferenciar, a célula única fica de fora
+   * e vira bloco de TABELA — mesmo comportamento de antes desta função
+   * existir, então nada se perde em relação ao que já havia.
+   */
+  function pareceTabelaDeAberturaDoAto(linha: CellTokenData[]): boolean {
+    if (linha.length !== 2) return false;
+    const direita = linha[1].text.trim();
+    return Boolean(direita) && direita !== direita.toUpperCase() && /\s/.test(direita);
+  }
+
   function flushTable() {
     if (currentTableCellText.trim()) {
       currentRawTableRow.push({
@@ -925,6 +955,24 @@ export function parseTokensToLegislativeDocument(tokens: RtfToken[]): Legislativ
       currentRawTableRows.push(currentRawTableRow);
       currentRawTableRow = [];
     }
+
+    if (
+      currentRawTableRows.length === 1 &&
+      ementaLines.length === 0 &&
+      state === 'EPIGRAFE' &&
+      pareceTabelaDeAberturaDoAto(currentRawTableRows[0])
+    ) {
+      const linha = currentRawTableRows[0];
+      const direita = linha[1].text.trim();
+      const esquerda = linha[0].text.trim();
+      ementaLines.push(direita);
+      if (esquerda) avisosPreliminares = esquerda;
+      state = 'EMENTA';
+      currentRawTableRows = [];
+      tableRowOpen = false;
+      return;
+    }
+
     if (currentRawTableRows.length > 0) {
       flushCurrentBlock();
       const processedMatrix = processMergedTableMatrix(currentRawTableRows);
@@ -987,9 +1035,16 @@ export function parseTokensToLegislativeDocument(tokens: RtfToken[]): Legislativ
        * Conteúdo de célula. Quem diz é o `\intbl` do próprio arquivo; o estado
        * da linha aberta fica como segunda leitura, para o RTF de gerador que
        * não marca o parágrafo da célula.
+       *
+       * Um segundo `text` só chega aqui depois de um `\par`/`\line` — é o que
+       * fecha o token anterior — de modo que cada um já é um parágrafo à parte
+       * dentro da célula, nunca a continuação do de cima. Juntá-los com espaço
+       * colava, numa linha só, os links que a célula de abertura de um ato traz
+       * um por parágrafo (Vide, Texto compilado, Índice…): a mesma convenção
+       * que a tabela de abertura do HTML/`.docx` guarda com `<br>` entre eles.
        */
       if (tok.intbl || tableRowOpen || currentRawTableRow.length > 0 || currentTableCellText.length > 0) {
-        currentTableCellText += (currentTableCellText ? ' ' : '') + clean;
+        currentTableCellText += (currentTableCellText ? '<br>' : '') + clean;
         return;
       }
 
@@ -1224,5 +1279,6 @@ export function parseTokensToLegislativeDocument(tokens: RtfToken[]): Legislativ
     blocks: preencherCitacoes(centralizarDenominacaoDeAgrupador(blocks)),
     fecho: fullFecho,
     assinaturas: assinaturaLines,
+    ...(avisosPreliminares ? { avisosPreliminares } : {}),
   };
 }

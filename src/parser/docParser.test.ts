@@ -365,6 +365,73 @@ describe('extrairTokensDoDoc — entradas malformadas', () => {
 });
 
 describe('parseDocBinarioToLegislativeDocument', () => {
+  it('mantém um link por linha numa célula com vários parágrafos, em vez de colá-los com espaço', () => {
+    /*
+     * `paragrafosParaTokens` (docParser.ts) empilha um `text` por parágrafo da
+     * célula — sem `par` entre eles, diferente do RTF — e só fecha com `cell`.
+     * É a forma como a célula esquerda da tabela de abertura chega quando cada
+     * link do ato (Texto compilado, Vigência, Vide Lei...) foi digitado na sua
+     * própria linha dentro do Word. Construir os tokens direto, sem um `.doc`
+     * binário de verdade, testa a mesma classificação que `extrairTokensDoDoc`
+     * alimentaria — ver o comentário de `parseTokensToLegislativeDocument`.
+     *
+     * A tabela chega antes de qualquer epígrafe reconhecida, então não é a
+     * tabela de abertura do ato (ver teste seguinte) e vira bloco de TABELA
+     * comum — mas mesmo assim o conteúdo da célula não pode colar os
+     * parágrafos numa linha só.
+     */
+    const doc = parseTokensToLegislativeDocument([
+      { type: 'trowd', rowIndex: 0 },
+      { type: 'text', val: 'Texto compilado', intbl: true },
+      { type: 'text', val: 'Vigencia', intbl: true },
+      { type: 'text', val: 'Vide Lei 12702', intbl: true },
+      { type: 'cell' },
+      { type: 'text', val: 'Dispoe sobre o regime.', intbl: true },
+      { type: 'cell' },
+      { type: 'row' },
+      { type: 'text', val: 'DECRETO N. 13090' },
+      { type: 'par' },
+      { type: 'text', val: 'O PRESIDENTE DA REPUBLICA' },
+      { type: 'par' },
+      { type: 'text', val: 'DECRETA:' },
+      { type: 'par' },
+      { type: 'text', val: 'Art. 1. Texto.' },
+      { type: 'par' },
+    ]);
+    const tabela = doc.blocks.find((b) => b.type === 'TABELA');
+
+    expect(tabela?.content).toContain('Texto compilado<br>Vigencia<br>Vide Lei 12702');
+    expect(tabela?.content).not.toMatch(/compilado Vigencia|Vigencia Vide/);
+  });
+
+  it('reconhece a tabela de abertura logo depois da epígrafe: avisos e ementa, não um bloco de TABELA', () => {
+    // Mesma forma de tokens que `extrairTokensDoDoc` produziria para um .doc
+    // real: epígrafe primeiro, depois a tabela com os links e a ementa.
+    const doc = parseTokensToLegislativeDocument([
+      { type: 'text', val: 'DECRETO N. 13090' },
+      { type: 'par' },
+      { type: 'trowd', rowIndex: 0 },
+      { type: 'text', val: 'Texto compilado', intbl: true },
+      { type: 'text', val: 'Vigencia', intbl: true },
+      { type: 'text', val: 'Vide Lei 12702', intbl: true },
+      { type: 'cell' },
+      { type: 'text', val: 'Dispoe sobre o regime juridico dos servidores.', intbl: true },
+      { type: 'cell' },
+      { type: 'row' },
+      { type: 'text', val: 'O PRESIDENTE DA REPÚBLICA' },
+      { type: 'par' },
+      { type: 'text', val: 'DECRETA:' },
+      { type: 'par' },
+      { type: 'text', val: 'Art. 1. Texto.' },
+      { type: 'par' },
+    ]);
+
+    expect(doc.ementa).toBe('Dispoe sobre o regime juridico dos servidores.');
+    expect(doc.avisosPreliminares).toBe('Texto compilado<br>Vigencia<br>Vide Lei 12702');
+    expect(doc.blocks.some((b) => b.type === 'TABELA')).toBe(false);
+    expect(doc.blocks.some((b) => b.type === 'ARTIGO')).toBe(true);
+  });
+
   it('delega em extrairTokensDoDoc + parseTokensToLegislativeDocument, sem divergir', () => {
     const texto = bytesDe('DECRETO N 1', 0x0d, 'Texto do ato.', 0x0d);
     const bytes = docModerno(texto);

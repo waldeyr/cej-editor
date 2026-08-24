@@ -425,6 +425,59 @@ describe('abertura de ato publicado', () => {
     expect(html.indexOf('Dispõe sobre')).toBeLessThan(html.indexOf('O PRESIDENTE DA REPÚBLICA'));
   });
 
+  it('mantém um link por linha quando a célula de abertura chega em parágrafos, não em <br>', () => {
+    // A forma que o Planalto escreve é um `<font>` só, com `<br>` entre os
+    // links (caso já coberto acima). Um `.docx`/`.doc`/`.rtf` cujo autor
+    // digitou cada link na própria linha, dentro de uma tabela, chega ao HTML
+    // de importação como um `<p>` por link — a forma que o Word e o mammoth
+    // escrevem para "uma linha, Enter, outra linha".
+    const importado = deserializePlanaltoHtmlToDocument(
+      `<html><body>
+      <table><tr>
+        <td>
+          <p><a href="L8112compilado.htm">Texto compilado</a></p>
+          <p><a href="#art1">Vigência</a></p>
+          <p><a href="L12702.htm">(Vide Lei nº 12.702, de 2012)</a></p>
+        </td>
+        <td><p align="justify"><font color="#800000"><small>Dispõe sobre o regime jurídico dos servidores.</small></font></p></td>
+      </tr></table>
+      <p><strong>O PRESIDENTE DA REPÚBLICA</strong> Faço saber que a lei decreta:</p>
+      <p>Art. 1o Esta Lei institui o regime.</p>
+      </body></html>`
+    );
+
+    const linhas = (importado.avisosPreliminares || '').split('<br>');
+    expect(linhas).toHaveLength(3);
+    expect(linhas[0]).toContain('Texto compilado');
+    expect(linhas[1]).toContain('Vigência');
+    expect(linhas[2]).toContain('Vide Lei nº 12.702');
+  });
+
+  it('não descarta um link solto fora de qualquer <p> na célula de abertura', () => {
+    // Um link que não está dentro de nenhum dos `<p>` da célula não vira
+    // parágrafo próprio — juntar só os `<p>` e descartar o resto apagaria
+    // esse link da folha. Melhor manter a célula inteira (mesmo que os links
+    // não fiquem cada um na própria linha neste caso) do que perder texto.
+    const importado = deserializePlanaltoHtmlToDocument(
+      `<html><body>
+      <table><tr>
+        <td>
+          <a href="x">Vide Lei solta</a>
+          <p><a href="y">Texto compilado</a></p>
+          <p><a href="z">Índice</a></p>
+        </td>
+        <td><p align="justify">Dispõe sobre algo.</p></td>
+      </tr></table>
+      <p>O PRESIDENTE DA REPÚBLICA decreta:</p>
+      <p>Art. 1o Texto.</p>
+      </body></html>`
+    );
+
+    expect(visibleTextOfHtml(importado.avisosPreliminares || '')).toContain('Vide Lei solta');
+    expect(visibleTextOfHtml(importado.avisosPreliminares || '')).toContain('Texto compilado');
+    expect(visibleTextOfHtml(importado.avisosPreliminares || '')).toContain('Índice');
+  });
+
   it('sobrevive a uma segunda abertura: os avisos preliminares não se perdem ao reexportar', () => {
     const importado = deserializePlanaltoHtmlToDocument(
       `<html><body>

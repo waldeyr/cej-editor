@@ -616,6 +616,41 @@ function absorverParagrafo(
 }
 
 /**
+ * O texto da célula esquerda da tabela de abertura ("Vide", "Texto
+ * compilado", "Índice"…), um link por linha.
+ *
+ * `sanitizeInlineHtml` não deixa passar `<p>` nem `<div>` — são etiquetas de
+ * bloco, fora da lista do que um dispositivo pode conter — e os apaga sem
+ * inserir quebra no lugar. O Planalto separa os links com `<br>` dentro de um
+ * único `<font>`, e esse caso passa direto; mas um `.docx`/`.doc`/`.rtf` cuja
+ * célula chegou como um `<p>` por link (a forma natural de quem digita cada
+ * link numa linha própria no Word) tinha os links colados numa linha só ao
+ * reabrir — exatamente o que a convenção pede que nunca aconteça.
+ */
+function avisosDaCelulaDeAbertura(celula: Element): string {
+  const celulaInteira = sanitizeInlineHtml(celula.innerHTML).trim();
+  const paragrafos = Array.from(celula.children).filter((filho) =>
+    ['p', 'div', 'li'].includes(filho.tagName.toLowerCase())
+  );
+  if (paragrafos.length > 1) {
+    const juntado = paragrafos
+      .map((paragrafo) => sanitizeInlineHtml(paragrafo.innerHTML).trim())
+      .filter((texto) => visibleTextOfHtml(texto))
+      .join('<br>');
+    /*
+     * Um link solto entre os `<p>` — fora de qualquer um deles — não vira
+     * parágrafo próprio e ficaria fora do `.map` acima: comparar o texto
+     * visível dos dois lados (sem espaço, que a formatação da fonte pode
+     * variar) é o que garante que nada da célula ficou para trás antes de
+     * trocar o conteúdo inteiro pela versão um-link-por-linha.
+     */
+    const semEspaco = (texto: string) => visibleTextOfHtml(texto).replace(/\s+/g, '');
+    if (semEspaco(juntado) === semEspaco(celulaInteira)) return juntado;
+  }
+  return celulaInteira;
+}
+
+/**
  * Relê um arquivo HTML no padrão Planalto e devolve o ato.
  *
  * Exige `DOMParser`. Havia aqui um segundo leitor, por expressão regular, para
@@ -699,7 +734,7 @@ export function deserializePlanaltoHtmlToDocument(html: string): LegislativeDocu
     if (fonteEmenta) doc.ementa = textoCorrido(sanitizeInlineHtml(fonteEmenta.innerHTML));
 
     if (esquerda) {
-      const avisos = sanitizeInlineHtml(esquerda.innerHTML).trim();
+      const avisos = avisosDaCelulaDeAbertura(esquerda);
       if (visibleTextOfHtml(avisos)) {
         doc.avisosPreliminares = avisos;
       }
