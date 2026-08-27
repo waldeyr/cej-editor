@@ -1,4 +1,5 @@
 import React from 'react';
+import { rotuloDaVersao } from '../utils/versao';
 
 interface StatusBarProps {
   declaredEncoding?: string;
@@ -60,6 +61,8 @@ export const StatusBar: React.FC<StatusBarProps> = ({
   })();
 
   const temProblema = errors > 0 || warnings > 0;
+
+  const versao = rotuloDaVersao();
 
   const conformidade = (
     <span className="inline-flex items-center gap-1.5 text-comando shrink-0" style={{ color: state.color }}>
@@ -147,6 +150,28 @@ export const StatusBar: React.FC<StatusBarProps> = ({
       <span className="flex-1" />
 
       {position && <span className="font-dado text-dado text-texto-fraco truncate">{position}</span>}
+
+      {/*
+        A versão fecha a barra, à direita, porque é o que se consulta uma vez —
+        ao relatar um defeito ou ao conferir se a instalação está em dia — e
+        nunca enquanto se redige. Por isso é também a primeira a recolher numa
+        janela estreita, antes mesmo da codificação.
+      */}
+      {versao && (
+        <>
+          {position && (
+            <span className="hidden lg:inline">
+              <Separator />
+            </span>
+          )}
+          <span
+            className="font-dado text-dado text-texto-fraco hidden lg:inline shrink-0"
+            title={`Versão do CEJ-EDITOR: ${versao}`}
+          >
+            {versao}
+          </span>
+        </>
+      )}
     </footer>
   );
 };
