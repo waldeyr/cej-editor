@@ -669,3 +669,40 @@ describe('citação do ato alterado', () => {
     expect(html).not.toContain('<blockquote>');
   });
 });
+
+describe('formatação das assinaturas', () => {
+  it('alinha as assinaturas à esquerda, sem recuo, sem negrito e com espaçamento vertical reduzido', () => {
+    const ato = {
+      ...doc,
+      assinaturas: ['LUIZ INÁCIO LULA DA SILVA', 'Fernando Haddad'],
+    };
+    const html = serializeToPlanaltoHtml(ato);
+    expect(html).toContain('text-align: left; text-indent: 0; line-height: normal; margin-top: 2px; margin-bottom: 2px');
+    expect(html).toContain('>LUIZ INÁCIO LULA DA SILVA</span>');
+    expect(html).not.toContain('<b>LUIZ INÁCIO LULA DA SILVA</b>');
+  });
+});
+
+describe('espaçamento de dispositivos tachados', () => {
+  it('diminui as margens verticais quando o dispositivo está tachado', () => {
+    const blocoNormal = serializeBlockToHtml({
+      id: 'b1',
+      type: 'ARTIGO',
+      numberLabel: 'Art. 1º',
+      content: 'Texto vigente.',
+      rawText: 'Texto vigente.',
+    });
+    const blocoTachado = serializeBlockToHtml({
+      id: 'b2',
+      type: 'ARTIGO',
+      numberLabel: 'Art. 1º',
+      content: 'Texto revogado.',
+      rawText: 'Texto revogado.',
+      identificadorTachado: true,
+    });
+
+    expect(blocoNormal).toContain('margin-top: 15px; margin-bottom: 15px');
+    expect(blocoTachado).toContain('margin-top: 2px; margin-bottom: 2px');
+    expect(blocoTachado).not.toContain('margin-top: 15px');
+  });
+});

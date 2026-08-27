@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, screen } from 'electron';
+import { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, screen, shell } from 'electron';
 import path from 'path';
 import fs from 'fs';
 
@@ -184,6 +184,18 @@ function createWindow(lugar?: LugarDaJanela) {
   });
 
   if (!mainWindow) mainWindow = janela;
+
+  /*
+   * Remissão para fora do ato — um endereço da web — vai para o navegador do
+   * sistema, e não para uma janela do editor: uma `BrowserWindow` nua com a
+   * página do Planalto dentro não tem barra de endereço nem como voltar, e o
+   * redator ficaria preso numa janela do editor que não é o editor. O que não
+   * for `http`/`https` não abre em lugar nenhum.
+   */
+  janela.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
 
   const rendererId = janela.webContents.id;
   janela.webContents.once('destroyed', () => {
@@ -420,4 +432,61 @@ ipcMain.handle('janela:nova', (event) => {
 
   createWindow();
   return { ok: true };
+});
+
+/*
+ * A prévia anterior desta sessão, para apagá-la ao abrir a próxima: sem isso o
+ * diretório temporário do sistema junta um arquivo por clique em "Prévia".
+ * Apagar só a anterior, e não a atual, deixa a janela do navegador que a
+ * mostra continuar mostrando o que abriu.
+ */
+let previaAnterior: string | null = null;
+
+/*
+ * Bytes, e não texto: são os mesmos que "Salvar" gravaria, na codificação que o
+ * cabeçalho do arquivo anuncia. Reescrevê-los como UTF-8 aqui daria uma prévia
+ * de acentos quebrados.
+ */
+ipcMain.handle('previa:abrirNoNavegador', async (_event, bytes: Uint8Array) => {
+  try {
+    const tempFile = path.join(app.getPath('temp'), `previa-cej-${Date.now()}.html`);
+    await fs.promises.writeFile(tempFile, Buffer.from(bytes));
+
+    const erro = await shell.openPath(tempFile);
+    if (erro) return { ok: false, erro };
+
+    if (previaAnterior) await fs.promises.rm(previaAnterior, { force: true });
+    previaAnterior = tempFile;
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, erro: error instanceof Error ? error.message : String(error) };
+  }
+});
+
+/*
+ * O anexo que a remissão aponta e que não é ato — na prática, o PDF da
+ * exposição de motivos que acompanha toda medida provisória. Vai para o
+ * programa que o sistema usa para PDF, e só PDF: entregar ao sistema qualquer
+ * caminho que um ato aberto do disco cite faria de um clique numa remissão a
+ * execução de um programa qualquer.
+ */
+ipcMain.handle('arquivo:abrirNoSistema', async (_event, caminho: string) => {
+  if (path.extname(caminho).toLowerCase() !== '.pdf') {
+    return { ok: false, erro: 'Só arquivos PDF são abertos fora do editor.' };
+  }
+  try {
+    const erro = await shell.openPath(caminho);
+    return erro ? { ok: false, erro } : { ok: true };
+  } catch (error) {
+    return { ok: false, erro: error instanceof Error ? error.message : String(error) };
+  }
+});
+
+ipcMain.handle('arquivo:ler', async (_event, caminho: string) => {
+  try {
+    const bytes = await fs.promises.readFile(caminho);
+    return { filePath: caminho, buffer: new Uint8Array(bytes) };
+  } catch {
+    return null;
+  }
 });

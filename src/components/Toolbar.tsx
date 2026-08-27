@@ -8,6 +8,7 @@ import {
   Sun,
   SunMoon,
   Download,
+  Eye,
   FilePlus,
   Bold,
   Italic,
@@ -65,6 +66,7 @@ interface ToolbarProps {
   onInsertTable: () => void;
   onSave: () => void;
   onSaveAs: () => void;
+  onPreview?: () => void;
   /**
    * Aplica o tipo ao dispositivo selecionado. "Novo conteúdo" e "Omissis" são
    * as exceções que criam bloco novo — ver `handleApplyBlockType` em App.
@@ -161,6 +163,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   onInsertTable,
   onSave,
   onSaveAs,
+  onPreview,
   onApplyBlockType,
   onApplyPart,
   onRenumber,
@@ -431,6 +434,18 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             <Download size={14} aria-hidden="true" />
             <span className="sr-only lg:not-sr-only">Salvar como…</span>
           </button>
+
+          {onPreview && (
+            <button
+              type="button"
+              onClick={onPreview}
+              className={BTN_SECUNDARIO}
+              title="Visualizar prévia no navegador"
+            >
+              <Eye size={14} aria-hidden="true" />
+              <span className="sr-only lg:not-sr-only">Prévia</span>
+            </button>
+          )}
 
           <Divider />
 

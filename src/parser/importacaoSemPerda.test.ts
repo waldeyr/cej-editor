@@ -107,6 +107,11 @@ function textoDoDocumento(doc: LegislativeDocument): string {
   const partes = [
     doc.epigrafe,
     doc.ementa,
+    // A célula de avisos ("Vide", "Produção de efeitos", "Revogado pela Lei
+    // nº …") é campo do ato como qualquer outro: a folha a desenha e o
+    // serializador a devolve ao arquivo. Fora daqui, todo aviso que o leitor
+    // recolhesse dessa célula contaria como palavra perdida.
+    doc.avisosPreliminares,
     doc.preambulo,
     doc.ordemExecucao,
     // O rótulo mora fora do conteúdo (invariante 3): sem ele, todo "Art. 1º"
@@ -204,16 +209,26 @@ descreveComProvas('a importação não perde conteúdo do ato', () => {
     const tokens = extrairTokensDoDoc(arquivoDeProva('DEC11158.doc'));
     const doc = parseTokensToLegislativeDocument(tokens);
 
-    it('leva ao ato toda palavra que o arquivo mostra', () => {
-      const noArquivo = palavras(
-        tokens
-          .filter((token) => token.type === 'text' && token.val)
-          .map((token) => token.val)
-          .join(' ')
-      );
+    /*
+     * O prazo padrão de cinco segundos não serve aqui: só a conta de palavras
+     * atravessa 71 mil parágrafos e as 16.984 linhas da tabela. Estourá-lo
+     * dava um "timed out" que se lê como travamento, e não como o que é — um
+     * arquivo de 13 MB medido por inteiro.
+     */
+    it(
+      'leva ao ato toda palavra que o arquivo mostra',
+      () => {
+        const noArquivo = palavras(
+          tokens
+            .filter((token) => token.type === 'text' && token.val)
+            .map((token) => token.val)
+            .join(' ')
+        );
 
-      expect(palavrasPerdidas(noArquivo, palavras(textoDoDocumento(doc)))).toEqual([]);
-    });
+        expect(palavrasPerdidas(noArquivo, palavras(textoDoDocumento(doc)))).toEqual([]);
+      },
+      60_000
+    );
 
     it('lê epígrafe, ementa e fecho dos parágrafos do Word, sem marca da CEJ', () => {
       expect(doc.epigrafe).toBe('DECRETO Nº 11.158, DE 29 DE JULHO DE 2022');
@@ -248,16 +263,26 @@ descreveComProvas('a importação não perde conteúdo do ato', () => {
     const tokens = extrairTokensDoDoc(arquivoDeProva('Mpv-1286-24.doc'));
     const doc = parseTokensToLegislativeDocument(tokens);
 
-    it('leva ao ato toda palavra que o arquivo mostra', () => {
-      const noArquivo = palavras(
-        tokens
-          .filter((token) => token.type === 'text' && token.val)
-          .map((token) => token.val)
-          .join(' ')
-      );
+    /*
+     * O prazo padrão de cinco segundos não serve aqui: só a conta de palavras
+     * atravessa 71 mil parágrafos e as 16.984 linhas da tabela. Estourá-lo
+     * dava um "timed out" que se lê como travamento, e não como o que é — um
+     * arquivo de 13 MB medido por inteiro.
+     */
+    it(
+      'leva ao ato toda palavra que o arquivo mostra',
+      () => {
+        const noArquivo = palavras(
+          tokens
+            .filter((token) => token.type === 'text' && token.val)
+            .map((token) => token.val)
+            .join(' ')
+        );
 
-      expect(palavrasPerdidas(noArquivo, palavras(textoDoDocumento(doc)))).toEqual([]);
-    });
+        expect(palavrasPerdidas(noArquivo, palavras(textoDoDocumento(doc)))).toEqual([]);
+      },
+      60_000
+    );
 
     it('reparte epígrafe, ementa e preâmbulo pela forma, sem lista de verbos', () => {
       expect(doc.epigrafe).toBe('MEDIDA PROVISÓRIA Nº 1.286, DE 31 DE DEZEMBRO DE 2024');
@@ -312,7 +337,10 @@ descreveComProvas('a importação não perde conteúdo do ato', () => {
     });
 
     it('guarda as remissões e os pontos de ancoragem do ato publicado', () => {
-      const conteudo = doc.blocks.map((bloco) => bloco.content).join('') + doc.preambulo;
+      const conteudo =
+        doc.blocks.map((bloco) => bloco.content).join('') +
+        doc.preambulo +
+        (doc.avisosPreliminares || '');
       const remissoes = conteudo.match(/<a[^>]+href=/gi)?.length || 0;
       const ancoras = conteudo.match(/<a[^>]+name=/gi)?.length || 0;
 

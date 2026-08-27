@@ -91,6 +91,7 @@ export const ContextMenuItem: React.FC<ContextMenuItemProps> = ({
 }) => (
   <button
     type="button"
+    aria-label={label}
     onMouseDown={(event) => event.preventDefault()}
     onClick={() => {
       onActivate();

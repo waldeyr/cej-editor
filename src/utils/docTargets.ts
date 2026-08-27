@@ -68,14 +68,23 @@ export const assinaturaTarget = (index: number): string => `assinatura:${index}`
  */
 const PLAIN_FORMAT_MARK = 'data-cej-plain-format';
 
-/** Texto legível de um trecho de HTML — usado no `<title>` e nas prévias. */
+/**
+ * Texto legível de um trecho de HTML — usado no `<title>` e nas prévias.
+ *
+ * A quebra de linha vira espaço antes de tudo, porque `textContent` a ignora:
+ * a célula que guarda um item por linha — os avisos preliminares do ato
+ * publicado, os parágrafos de uma célula do RTF — sairia com a última palavra
+ * de uma linha colada na primeira da seguinte ("cargo/" e "função" viravam
+ * "cargo/função").
+ */
 export function htmlToPlainText(html: string): string {
+  const comQuebras = html.replace(/<br\s*\/?>/gi, ' ');
   if (typeof DOMParser === 'undefined') {
-    return html.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+    return comQuebras.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
   }
   // A leitura passa pelo DOMParser, e não por um elemento vivo, para que nada
   // do documento aberto seja buscado na rede só para extrair texto.
-  const parsed = new DOMParser().parseFromString(html, 'text/html');
+  const parsed = new DOMParser().parseFromString(comQuebras, 'text/html');
   return (parsed.body.textContent || '').replace(/ /g, ' ').replace(/\s+/g, ' ').trim();
 }
 
@@ -301,8 +310,8 @@ export const PART_ALIGN_DEFAULTS: Readonly<Record<string, BlockAlign>> = {
   'part:fecho': 'center',
 };
 
-/** Assinaturas nascem centralizadas, uma sob a outra ao pé do ato. */
-export const ASSINATURA_ALIGN_DEFAULT: BlockAlign = 'center';
+/** Assinaturas nascem alinhadas à esquerda, sem recuo, uma sob a outra ao pé do ato. */
+export const ASSINATURA_ALIGN_DEFAULT: BlockAlign = 'left';
 
 /** Agrupadores e título de anexo são centralizados; os demais, justificados. */
 export function defaultAlignForBlockType(type: BlockType): BlockAlign {

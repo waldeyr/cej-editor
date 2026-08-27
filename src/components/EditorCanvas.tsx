@@ -82,6 +82,7 @@ interface EditorCanvasProps {
   onNavigateAnchor: (name: string) => void;
   onInsertAnchor: () => void;
   onInsertLink: () => void;
+  onOpenFileLink?: (href: string) => void;
   onStrikethrough: () => void;
   /**
    * A área rolável, para que cada aba volte onde estava.
@@ -104,6 +105,7 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
   onNavigateAnchor,
   onInsertAnchor,
   onInsertLink,
+  onOpenFileLink,
   onStrikethrough,
   rolagemRef,
 }) => {
@@ -246,7 +248,13 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
       x: event.clientX,
       y: event.clientY,
       hasSelection: getEditableSegments().length > 0,
-      link: link ? { element: link, anchorName: anchorNameOf(link) } : undefined,
+      link: link
+        ? {
+            element: link,
+            anchorName: anchorNameOf(link),
+            href: link.getAttribute('href') || '',
+          }
+        : undefined,
       anchorPoint: point ? { element: point, name: point.getAttribute('name') || '' } : undefined,
     });
   };
@@ -298,8 +306,10 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
 
   /** Grava o rótulo que o redator editou diretamente na folha (invariante 3: continua fora do caput). */
   const handleUpdateBlockLabel = (id: string, newLabel: string) => {
-    const updatedBlocks = doc.blocks.map((b) => (b.id === id ? { ...b, numberLabel: newLabel } : b));
-    onUpdateDoc({ ...doc, blocks: updatedBlocks });
+    const updatedBlocks = doc.blocks.map((b) =>
+      b.id === id ? { ...b, numberLabel: newLabel, linkName: undefined } : b
+    );
+    onUpdateStructure({ ...doc, blocks: updatedBlocks });
   };
 
   const handleMoveBlock = (index: number, direction: 'up' | 'down', e: React.MouseEvent) => {
@@ -681,7 +691,7 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
    */
   const partLayout = (target: string, recuo = true): React.CSSProperties => {
     const align = resolvedAlignForTarget(doc, target);
-    return { textAlign: align, textIndent: recuo ? indentForAlign(align) : undefined };
+    return { textAlign: align, textIndent: recuo ? indentForAlign(align) : '0' };
   };
 
   /** Barra flutuante de exclusão das partes fixas. É chrome flutuando sobre a folha e acompanha o tema. */
@@ -778,8 +788,11 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
          * A folga vertical é a margem de 15px que o arquivo salvo
          * aplica entre parágrafos: ela mora aqui, no invólucro, e não
          * no parágrafo, para que o realce de seleção também a cubra.
+         * Nos dispositivos tachados, a folga vertical é destacadamente menor (2px).
          */
-        className={`relative group rounded px-2 py-[7px] transition-all ${
+        className={`relative group rounded px-2 ${
+          block.identificadorTachado ? 'py-0.5' : 'py-[7px]'
+        } transition-all ${
           isSelected
             ? '[outline:2px_solid_#1351b4] [outline-offset:6px]'
             : 'hover:[outline:1px_solid_#d5dde6] hover:[outline-offset:6px]'
@@ -1262,14 +1275,14 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
             </div>
           )}
 
-          <div className="mt-4 font-bold text-[10pt]">
+          <div className="mt-4 text-[10pt] font-normal">
             {doc.assinaturas.map((assinatura, index) => {
               const target = assinaturaTarget(index);
               return (
                 <div
                   key={index}
                   onClick={() => handleCanvasBlockClick(`assinatura-${index}`)}
-                  className={`relative group px-1 py-[7px] rounded cursor-text transition-all ${selectionRingClass(
+                  className={`relative group px-1 py-0.5 rounded cursor-text transition-all ${selectionRingClass(
                     `assinatura-${index}`
                   )}`}
                 >
@@ -1281,8 +1294,8 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
                     onKeyDown={handlePartEnter}
                     ariaLabel={`Assinatura ${index + 1}`}
                     placeholder="Nome do signatário"
-                    className="outline-none focus:bg-[#e8f0fb] rounded font-bold cursor-text"
-                    style={partLayout(target)}
+                    className="outline-none focus:bg-[#e8f0fb] rounded font-normal cursor-text"
+                    style={partLayout(target, false)}
                   />
                 </div>
               );
@@ -1315,6 +1328,7 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
       {menu && (
         <CanvasContextMenu
           menu={menu}
+          onOpenFileLink={onOpenFileLink}
           onInsertAnchor={onInsertAnchor}
           onInsertLink={onInsertLink}
           onFollowAnchor={onNavigateAnchor}

@@ -139,8 +139,8 @@ export function serializeToPlanaltoHtml(doc: LegislativeDocument): string {
     .map((ass, index) => {
       const align = resolvedAlignForTarget(doc, assinaturaTarget(index));
       return `
-	<p class="MsoNormal" style="text-align: ${align}; text-indent: ${indentForAlign(align)}; line-height: normal; margin-top: 15px; margin-bottom: 15px">
-	<span style="font-size:10.0pt;font-family:&quot;Arial&quot;,sans-serif;color:black"><b>${ass}</b></span></p>`;
+	<p class="MsoNormal" style="text-align: ${align}; text-indent: 0; line-height: normal; margin-top: 2px; margin-bottom: 2px">
+	<span style="font-size:10.0pt;font-family:&quot;Arial&quot;,sans-serif;color:black">${ass}</span></p>`;
     })
     .join('\n');
 
@@ -276,17 +276,21 @@ export function serializeBlockToHtml(block: LegislativeBlock): string {
 \t\t${negritoAbre}<span style="font-size:10.0pt;font-family:&quot;Arial&quot;,sans-serif;color:black">${anchor}${abre}${denominacao}${block.content}${fecha}</span>${negritoFecha}</p>`);
   }
 
+  const margins = block.identificadorTachado
+    ? 'margin-top: 2px; margin-bottom: 2px'
+    : 'margin-top: 15px; margin-bottom: 15px';
+
   /*
    * O parágrafo do dispositivo citado tem estilo próprio no padrão Planalto —
    * `Textbody0` com a linha de base alinhada —, e é o que o arquivo publicado
    * escreve dentro dos `<blockquote>`.
    */
   if (estaEmCitacao(block)) {
-    return recolhido(`\t\t\t<p class="Textbody0" style="text-align: ${align}; text-indent: ${indent}; vertical-align: baseline; margin-right: 0cm; margin-top: 15px; margin-bottom: 15px" data-block-id="${block.id}">
+    return recolhido(`\t\t\t<p class="Textbody0" style="text-align: ${align}; text-indent: ${indent}; vertical-align: baseline; margin-right: 0cm; ${margins}" data-block-id="${block.id}">
 \t\t\t<span style="font-size:10.0pt;font-family:&quot;Arial&quot;,sans-serif">${anchor}${abre}${labelPrefix}${block.content}${fecha}${novaRedacao}</span></p>`);
   }
 
-  return `\t<p class="MsoNormal" style="text-align: ${align}; text-indent: ${indent}; line-height: normal; margin-top: 15px; margin-bottom: 15px" data-block-id="${block.id}">
+  return `\t<p class="MsoNormal" style="text-align: ${align}; text-indent: ${indent}; line-height: normal; ${margins}" data-block-id="${block.id}">
 \t<span style="font-size:10.0pt;font-family:&quot;Arial&quot;,sans-serif;color:black">${anchor}${labelPrefix}${block.content}${novaRedacao}</span></p>`;
 }
 

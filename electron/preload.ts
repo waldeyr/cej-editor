@@ -9,6 +9,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   openFile: () => ipcRenderer.invoke('dialog:openFile'),
   openRecentFile: (caminho: string) => ipcRenderer.invoke('arquivo:abrirRecente', caminho),
   fetchUrl: (url: string) => ipcRenderer.invoke('net:fetchUrl', url),
+  /** Abre uma prévia do ato no navegador padrão do sistema, nos bytes com que ele seria gravado. */
+  abrirPreviaNoNavegador: (bytes: Uint8Array) => ipcRenderer.invoke('previa:abrirNoNavegador', bytes),
+  /** Lê um arquivo do disco pelo caminho absoluto. */
+  lerArquivo: (caminho: string) => ipcRenderer.invoke('arquivo:ler', caminho),
+  /** Entrega ao sistema o anexo que não é ato — o PDF da exposição de motivos. */
+  abrirArquivoNoSistema: (caminho: string) => ipcRenderer.invoke('arquivo:abrirNoSistema', caminho),
   /** Abre uma janela nova — o navegador já faz isto arrastando a aba para fora. */
   abrirNovaJanela: () => ipcRenderer.invoke('janela:nova'),
   publicarAtosAbertos: (atos: unknown[]) => ipcRenderer.invoke('atos:publicarAbertos', atos),

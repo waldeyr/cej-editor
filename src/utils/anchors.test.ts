@@ -342,6 +342,54 @@ describe('criação automática dos pontos de ancoragem', () => {
     expect(enderecos(doc)).toEqual(['art1', 'art1.0', 'anexoi', 'anexoiart1', 'anexoiart1.0']);
   });
 
+  it('atribui sufixo .0 à nova redação de parágrafo tachado e pendura os incisos nele', () => {
+    const doc = docWith(
+      block({ id: 'b1', type: 'ARTIGO', numberLabel: 'Art. 1º' }),
+      block({ id: 'b2', type: 'PARAGRAFO', numberLabel: '§ 1º', identificadorTachado: true }),
+      block({ id: 'b3', type: 'PARAGRAFO', numberLabel: '§ 1º' }),
+      block({ id: 'b4', type: 'INCISO', numberLabel: 'I -' })
+    );
+    expect(enderecos(doc)).toEqual(['art1', 'art1§1', 'art1§1.0', 'art1§1.0i']);
+  });
+
+  it('atribui sufixo .0 à nova redação de inciso tachado', () => {
+    const doc = docWith(
+      block({ id: 'b1', type: 'ARTIGO', numberLabel: 'Art. 1º' }),
+      block({ id: 'b2', type: 'INCISO', numberLabel: 'I -', identificadorTachado: true }),
+      block({ id: 'b3', type: 'INCISO', numberLabel: 'I -' })
+    );
+    expect(enderecos(doc)).toEqual(['art1', 'art1i', 'art1i.0']);
+  });
+
+  it('atribui sufixo .0 à nova redação de alínea tachada', () => {
+    const doc = docWith(
+      block({ id: 'b1', type: 'ARTIGO', numberLabel: 'Art. 1º' }),
+      block({ id: 'b2', type: 'INCISO', numberLabel: 'I -' }),
+      block({ id: 'b3', type: 'ALINEA', numberLabel: 'a)', identificadorTachado: true }),
+      block({ id: 'b4', type: 'ALINEA', numberLabel: 'a)' })
+    );
+    expect(enderecos(doc)).toEqual(['art1', 'art1i', 'art1ia', 'art1ia.0']);
+  });
+
+  it('suporta dispositivos inseridos com sufixos simples e compostos', () => {
+    const doc = docWith(
+      block({ id: 'b1', type: 'ARTIGO', numberLabel: 'Art. 1º-A' }),
+      block({ id: 'b2', type: 'PARAGRAFO', numberLabel: '§ 1º-A' }),
+      block({ id: 'b3', type: 'ARTIGO', numberLabel: 'Art. 35-B-B' })
+    );
+    expect(enderecos(doc)).toEqual(['art1a', 'art1a§1a', 'art35bb']);
+  });
+
+  it('suporta nova redação com .0 para dispositivo inserido tachado', () => {
+    const doc = docWith(
+      block({ id: 'b1', type: 'ARTIGO', numberLabel: 'Art. 1º-A', identificadorTachado: true }),
+      block({ id: 'b2', type: 'ARTIGO', numberLabel: 'Art. 1º-A' }),
+      block({ id: 'b3', type: 'PARAGRAFO', numberLabel: '§ 1º-A', identificadorTachado: true }),
+      block({ id: 'b4', type: 'PARAGRAFO', numberLabel: '§ 1º-A' })
+    );
+    expect(enderecos(doc)).toEqual(['art1a', 'art1a.0', 'art1a.0§1a', 'art1a.0§1a.0']);
+  });
+
   it('devolve o mesmo documento quando não há endereço a acrescentar', () => {
     const doc = ancorarDispositivos(ato(['ARTIGO', 'Art. 1º'], ['INCISO', 'I -']));
     expect(ancorarDispositivos(doc)).toBe(doc);
