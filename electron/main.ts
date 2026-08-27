@@ -482,7 +482,28 @@ ipcMain.handle('arquivo:abrirNoSistema', async (_event, caminho: string) => {
   }
 });
 
+/*
+ * O que uma remissão pode alcançar no disco.
+ *
+ * O caminho vem de um `href` de dentro do ato — texto que o editor recebeu de
+ * um arquivo qualquer, e não de quem está usando o programa. Um ato baixado de
+ * onde quer que seja pode citar `../../../../../.ssh/id_rsa`: a folha mostraria
+ * "Abrir arquivo — id_rsa", e o clique traria a chave para dentro de uma aba,
+ * de onde ela sai salva ou publicada.
+ *
+ * Subir pastas é legítimo e comum (`../../2025/Lei/L15141.htm` é a forma da
+ * árvore do Planalto), de modo que a defesa não pode ser proibir `..`. O que se
+ * exige é que o destino seja um arquivo de ato: as quatro extensões que o
+ * editor abre. `arquivo:abrirRecente` já fazia a sua parte, exigindo caminho
+ * absoluto e presença na lista de recentes.
+ */
+const EXTENSOES_DE_ATO = new Set(['.htm', '.html', '.rtf', '.doc', '.docx']);
+
 ipcMain.handle('arquivo:ler', async (_event, caminho: string) => {
+  if (!path.isAbsolute(caminho) || !EXTENSOES_DE_ATO.has(path.extname(caminho).toLowerCase())) {
+    return null;
+  }
+
   try {
     const bytes = await fs.promises.readFile(caminho);
     return { filePath: caminho, buffer: new Uint8Array(bytes) };

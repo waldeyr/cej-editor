@@ -1306,6 +1306,20 @@ export const App: React.FC = () => {
     }
   };
 
+  /*
+   * O que a remissão pode alcançar no disco, pelo nome do arquivo.
+   *
+   * Quem faz valer a regra é o processo principal (`arquivo:ler` e
+   * `arquivo:abrirNoSistema`, em `electron/main.ts`), porque o `href` é texto
+   * que veio de dentro de um ato — de um arquivo, não de quem usa o programa —
+   * e um ato baixado de qualquer lugar pode citar a chave de acesso do usuário.
+   * Aqui a mesma conta serve só para escolher o caminho e o recado.
+   */
+  const extensaoDe = (caminho: string) => (caminho.match(/\.[^./\\]+$/) || [''])[0].toLowerCase();
+  const ehRemissaoParaAto = (caminho: string) =>
+    ['.htm', '.html', '.rtf', '.doc', '.docx'].includes(extensaoDe(caminho));
+  const ehRemissaoParaPdf = (caminho: string) => extensaoDe(caminho) === '.pdf';
+
   /**
    * Abre o arquivo apontado pela remissão (link) em uma nova janela.
    */
@@ -1371,42 +1385,59 @@ export const App: React.FC = () => {
         return;
       }
 
+      const nomeDoDestino = nomeDe(caminhoDestino);
+
+      /*
+       * Nem toda remissão leva a um ato: a medida provisória cita a exposição
+       * de motivos que a acompanha, em PDF. Ela vai para o programa que o
+       * sistema usa, e não para uma aba do editor — e vai pelo caminho, sem
+       * passar pelo editor, porque o editor não a leria.
+       */
+      if (ehRemissaoParaPdf(caminhoDestino)) {
+        const aberto = await window.electronAPI.abrirArquivoNoSistema?.(caminhoDestino);
+        setNotice(
+          aberto?.ok
+            ? `${nomeDoDestino} aberto fora do editor.`
+            : `Não foi possível abrir ${nomeDoDestino}: ${aberto?.erro || 'falha desconhecida'}.`
+        );
+        return;
+      }
+
       try {
         const lido = await window.electronAPI.lerArquivo(caminhoDestino);
+        /*
+         * O processo principal só entrega arquivo de ato — é ele que decide, e
+         * a recusa chega aqui como ausência. Distinguir as duas por extensão é
+         * o que separa "esse arquivo não está aí" de "esse arquivo não é um
+         * ato": dizer "não encontrado" de um `.xlsx` que está lá mandaria o
+         * redator procurar o que não se perdeu.
+         */
         if (!lido || !lido.buffer) {
-          setNotice(`Arquivo não encontrado: ${nomeDe(caminhoDestino)}`);
-          return;
-        }
-        /*
-         * O caminho só acompanha o ato quando o arquivo é HTML — é o único que
-         * "Salvar" devolve ao arquivo de origem. Guardá-lo num `.rtf` ou `.doc`
-         * faria "Salvar" escrever HTML padrão Planalto por cima do arquivo do
-         * redator, calado.
-         */
-        const formato = detectarFormatoDeImportacao(lido.buffer);
-
-        /*
-         * Nem toda remissão leva a um ato: a medida provisória cita a
-         * exposição de motivos que a acompanha, em PDF. Ela vai para o
-         * programa que o sistema usa, e não para uma aba do editor.
-         */
-        if (formato === 'unknown') {
-          const aberto = await window.electronAPI.abrirArquivoNoSistema?.(caminhoDestino);
           setNotice(
-            aberto?.ok
-              ? `${nomeDe(caminhoDestino)} aberto fora do editor.`
-              : `Não foi possível abrir ${nomeDe(caminhoDestino)}: ${
-                  aberto?.erro || 'o formato não é de um ato normativo'
-                }.`
+            ehRemissaoParaAto(caminhoDestino)
+              ? `Arquivo não encontrado: ${nomeDoDestino}`
+              : `${nomeDoDestino} não é um ato normativo, e o editor não o abre.`
           );
           return;
         }
 
-        const ehHtml = formato === 'html';
+        const formato = detectarFormatoDeImportacao(lido.buffer);
+        if (formato === 'unknown') {
+          setNotice(`${nomeDoDestino} não está num formato que o editor leia.`);
+          return;
+        }
+
+        /*
+         * O caminho só acompanha o ato quando o arquivo é HTML — é o único que
+         * "Salvar" devolve ao arquivo de origem. Guardá-lo num `.rtf` ou `.doc`
+         * faria "Salvar" escrever HTML padrão Planalto por cima do arquivo do
+         * redator, calado. Quem decide são os bytes, e não a extensão: a CEJ
+         * distribui RTF com nome `.doc`.
+         */
         const docLido = await bytesParaDocumento(lido.buffer);
         await abrirDocEmNovaJanela(docLido, {
-          nome: nomeDe(caminhoDestino),
-          ...(ehHtml ? { caminho: caminhoDestino } : {}),
+          nome: nomeDoDestino,
+          ...(formato === 'html' ? { caminho: caminhoDestino } : {}),
         });
       } catch (err) {
         setNotice(`Erro ao abrir arquivo: ${err instanceof Error ? err.message : String(err)}`);
