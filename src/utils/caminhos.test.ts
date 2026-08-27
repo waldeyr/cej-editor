@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   classificarHref,
+  ehCaminhoDeAto,
+  ehCaminhoDePdf,
   hrefDeCaminho,
   nomeDe,
   normalizarCaminho,
@@ -186,5 +188,51 @@ describe('classificar o href de um ato aberto', () => {
   it('trata o href vazio como ausência de destino', () => {
     expect(classificarHref('')).toEqual({ forma: 'vazio' });
     expect(classificarHref('#')).toEqual({ forma: 'vazio' });
+  });
+});
+
+describe('o que a remissão alcança no disco', () => {
+  /*
+   * A remissão é e continua caminho relativo (invariante 11). O que estas
+   * regras filtram é o arquivo em que ela desemboca depois de resolvida — e
+   * subir pastas é a forma normal da árvore publicada, não um sinal de nada.
+   */
+  it('alcança o ato que está pastas acima, como a árvore do Planalto o escreve', () => {
+    const ato = '/ccivil_03/_ato2023-2026/2024/Mpv/mpv1286.htm';
+
+    const destino = resolverRelativo(ato, '../../2025/Lei/L15141.htm');
+    expect(destino).toBe('/ccivil_03/_ato2023-2026/2025/Lei/L15141.htm');
+    expect(ehCaminhoDeAto(destino)).toBe(true);
+  });
+
+  it('alcança as cinco formas de arquivo de ato, em qualquer caixa', () => {
+    for (const nome of ['a.htm', 'a.html', 'a.rtf', 'a.doc', 'a.docx', 'A.HTM', 'A.DocX']) {
+      expect(ehCaminhoDeAto(`/projeto/2026/${nome}`)).toBe(true);
+    }
+  });
+
+  it('não alcança o que não é arquivo do projeto, por mais pastas que se suba', () => {
+    const ato = '/ccivil_03/_ato2023-2026/2024/Mpv/mpv1286.htm';
+    const chave = resolverRelativo(ato, '../../../../../.ssh/id_rsa');
+
+    expect(chave).toBe('/.ssh/id_rsa');
+    expect(ehCaminhoDeAto(chave)).toBe(false);
+    expect(ehCaminhoDePdf(chave)).toBe(false);
+  });
+
+  it('não confunde arquivo sem extensão com ato, nem ponto de pasta oculta com extensão', () => {
+    expect(ehCaminhoDeAto('/etc/passwd')).toBe(false);
+    expect(ehCaminhoDeAto('/casa/.htm')).toBe(false);
+    expect(ehCaminhoDeAto('/casa/.env')).toBe(false);
+    expect(ehCaminhoDeAto('/pasta.htm/segredo')).toBe(false);
+  });
+
+  it('reconhece o PDF do projeto, que o editor não lê e o sistema abre', () => {
+    const ato = '/ccivil_03/_ato2023-2026/2024/Mpv/mpv1286.htm';
+    const exposicao = resolverRelativo(ato, '../Exm/Exm-1286-24.pdf');
+
+    expect(exposicao).toBe('/ccivil_03/_ato2023-2026/2024/Exm/Exm-1286-24.pdf');
+    expect(ehCaminhoDePdf(exposicao)).toBe(true);
+    expect(ehCaminhoDeAto(exposicao)).toBe(false);
   });
 });

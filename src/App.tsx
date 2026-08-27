@@ -28,6 +28,8 @@ import { detectAndDecode, encodeToBytes } from './utils/encoding';
 import { Aba, ArquivoDoAto, EstadoDasAbas, estaSuja, precisaSalvar } from './types/abas';
 import {
   classificarHref,
+  ehCaminhoDeAto,
+  ehCaminhoDePdf,
   hrefDeCaminho,
   nomeDe,
   normalizarCaminho,
@@ -1306,20 +1308,6 @@ export const App: React.FC = () => {
     }
   };
 
-  /*
-   * O que a remissão pode alcançar no disco, pelo nome do arquivo.
-   *
-   * Quem faz valer a regra é o processo principal (`arquivo:ler` e
-   * `arquivo:abrirNoSistema`, em `electron/main.ts`), porque o `href` é texto
-   * que veio de dentro de um ato — de um arquivo, não de quem usa o programa —
-   * e um ato baixado de qualquer lugar pode citar a chave de acesso do usuário.
-   * Aqui a mesma conta serve só para escolher o caminho e o recado.
-   */
-  const extensaoDe = (caminho: string) => (caminho.match(/\.[^./\\]+$/) || [''])[0].toLowerCase();
-  const ehRemissaoParaAto = (caminho: string) =>
-    ['.htm', '.html', '.rtf', '.doc', '.docx'].includes(extensaoDe(caminho));
-  const ehRemissaoParaPdf = (caminho: string) => extensaoDe(caminho) === '.pdf';
-
   /**
    * Abre o arquivo apontado pela remissão (link) em uma nova janela.
    */
@@ -1393,7 +1381,7 @@ export const App: React.FC = () => {
        * sistema usa, e não para uma aba do editor — e vai pelo caminho, sem
        * passar pelo editor, porque o editor não a leria.
        */
-      if (ehRemissaoParaPdf(caminhoDestino)) {
+      if (ehCaminhoDePdf(caminhoDestino)) {
         const aberto = await window.electronAPI.abrirArquivoNoSistema?.(caminhoDestino);
         setNotice(
           aberto?.ok
@@ -1414,7 +1402,7 @@ export const App: React.FC = () => {
          */
         if (!lido || !lido.buffer) {
           setNotice(
-            ehRemissaoParaAto(caminhoDestino)
+            ehCaminhoDeAto(caminhoDestino)
               ? `Arquivo não encontrado: ${nomeDoDestino}`
               : `${nomeDoDestino} não é um ato normativo, e o editor não o abre.`
           );

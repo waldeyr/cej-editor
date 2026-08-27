@@ -1,6 +1,7 @@
 import { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, screen, shell } from 'electron';
 import path from 'path';
 import fs from 'fs';
+import { ehCaminhoDeAto, ehCaminhoDePdf } from '../src/utils/caminhos';
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -471,7 +472,7 @@ ipcMain.handle('previa:abrirNoNavegador', async (_event, bytes: Uint8Array) => {
  * execução de um programa qualquer.
  */
 ipcMain.handle('arquivo:abrirNoSistema', async (_event, caminho: string) => {
-  if (path.extname(caminho).toLowerCase() !== '.pdf') {
+  if (!path.isAbsolute(caminho) || !ehCaminhoDePdf(caminho)) {
     return { ok: false, erro: 'Só arquivos PDF são abertos fora do editor.' };
   }
   try {
@@ -483,26 +484,20 @@ ipcMain.handle('arquivo:abrirNoSistema', async (_event, caminho: string) => {
 });
 
 /*
- * O que uma remissão pode alcançar no disco.
+ * A remissão traz do disco arquivo do projeto, e nada mais.
  *
- * O caminho vem de um `href` de dentro do ato — texto que o editor recebeu de
- * um arquivo qualquer, e não de quem está usando o programa. Um ato baixado de
- * onde quer que seja pode citar `../../../../../.ssh/id_rsa`: a folha mostraria
- * "Abrir arquivo — id_rsa", e o clique traria a chave para dentro de uma aba,
- * de onde ela sai salva ou publicada.
+ * A regra é `ehCaminhoDeAto`, em `src/utils/caminhos.ts`, onde está o porquê —
+ * e é a mesma que a folha consulta, para que não haja duas respostas para a
+ * mesma pergunta. O caminho aqui já vem resolvido pela folha
+ * (`resolverRelativo`): a remissão gravada no ato continua relativa, e é ela
+ * que este caminho absoluto veio a ser, não o contrário.
  *
- * Subir pastas é legítimo e comum (`../../2025/Lei/L15141.htm` é a forma da
- * árvore do Planalto), de modo que a defesa não pode ser proibir `..`. O que se
- * exige é que o destino seja um arquivo de ato: as quatro extensões que o
- * editor abre. `arquivo:abrirRecente` já fazia a sua parte, exigindo caminho
- * absoluto e presença na lista de recentes.
+ * `isAbsolute` recusa o que ainda for relativo ao chegar: relativo aqui se
+ * resolveria contra a pasta em que o programa foi iniciado, que não é a pasta
+ * do projeto de ninguém.
  */
-const EXTENSOES_DE_ATO = new Set(['.htm', '.html', '.rtf', '.doc', '.docx']);
-
 ipcMain.handle('arquivo:ler', async (_event, caminho: string) => {
-  if (!path.isAbsolute(caminho) || !EXTENSOES_DE_ATO.has(path.extname(caminho).toLowerCase())) {
-    return null;
-  }
+  if (!path.isAbsolute(caminho) || !ehCaminhoDeAto(caminho)) return null;
 
   try {
     const bytes = await fs.promises.readFile(caminho);
