@@ -272,17 +272,19 @@ export function createAnchorName(doc: LegislativeDocument, selectedText: string)
  */
 const DESIGNACAO = /^(PARTE|LIVRO|T[ÍI]TULO|SUBT[ÍI]TULO|CAP[ÍI]TULO|SE[ÇC][ÃA]O|SUBSE[ÇC][ÃA]O|ANEXO)(?:\s+\S+)?$/i;
 
-/** "Art. 5º", "Art. 10." e "Art. 5º-A". */
-const ROTULO_DO_ARTIGO = /^art\.?\s*(\d+)\s*(?:[º°.]|o\b)?\s*(?:[-–—]\s*([a-z]+))?\s*$/i;
-/** "§ 1º" e "§ 2º-A". */
-const ROTULO_DO_PARAGRAFO = /^§\s*(\d+)\s*[º°.]?\s*(?:[-–—]\s*([a-z]+))?\s*$/i;
-const PARAGRAFO_UNICO = /^par[áa]grafo\s+[úu]nico/i;
+/** "Art. 5º", "Art. 10.", "Art. 5º-A" e "Art. 35-B-B". */
+const SUFIXO_COMPLETO = '(?:[-–—]\\s*([a-z]+(?:[-–—][a-z]+)*))?';
+
+const ROTULO_DO_ARTIGO = new RegExp(`^art\\.?\\s*(\\d+)\\s*(?:[º°.]|o\\b)?\\s*${SUFIXO_COMPLETO}\\s*$`, 'i');
+/** "§ 1º", "§ 2º-A" e "§ 1º-A-A". */
+const ROTULO_DO_PARAGRAFO = new RegExp(`^§\\s*(\\d+)\\s*[º°.]?\\s*${SUFIXO_COMPLETO}\\s*$`, 'i');
+const PARAGRAFO_UNICO = /^par[áa]grafo\s+[úu]nico(?:\s*[-–—]\s*([a-z]+(?:[-–—][a-z]+)*))?/i;
 /** "II -" e "III-A -". */
-const ROTULO_DO_INCISO = /^([ivxlcdm]+)(?:[-–—]\s*([a-z]+))?\s*[-–—]?\s*$/i;
+const ROTULO_DO_INCISO = new RegExp(`^([ivxlcdm]+)${SUFIXO_COMPLETO}\\s*[-–—]?\\s*$`, 'i');
 /** "a)" e "a-A)". */
-const ROTULO_DA_ALINEA = /^([a-z]+)(?:[-–—]\s*([a-z]+))?\s*\)?\s*$/i;
+const ROTULO_DA_ALINEA = new RegExp(`^([a-z]+)${SUFIXO_COMPLETO}\\s*\\)?\\s*$`, 'i');
 /** "1." e "1-A.". */
-const ROTULO_DO_ITEM = /^(\d+)(?:[-–—]\s*([a-z]+))?\s*\.?\s*$/i;
+const ROTULO_DO_ITEM = new RegExp(`^(\\d+)${SUFIXO_COMPLETO}\\s*\\.?\\s*$`, 'i');
 
 /**
  * O rótulo do título, que no ato importado pode não estar em `numberLabel`.
@@ -301,7 +303,7 @@ function designacaoDe(block: LegislativeBlock): string | undefined {
 /** O que o dispositivo acrescenta ao endereço do que o abriga. */
 function componenteDe(block: LegislativeBlock): string | undefined {
   const rotulo = (block.numberLabel || '').trim();
-  const sufixo = (match: RegExpExecArray) => (match[2] || '').toLowerCase();
+  const sufixo = (match: RegExpExecArray) => (match[2] || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
   switch (block.type) {
     case 'ARTIGO': {
@@ -309,7 +311,11 @@ function componenteDe(block: LegislativeBlock): string | undefined {
       return match ? `art${match[1]}${sufixo(match)}` : undefined;
     }
     case 'PARAGRAFO': {
-      if (PARAGRAFO_UNICO.test(rotulo)) return 'p';
+      const matchUnico = PARAGRAFO_UNICO.exec(rotulo);
+      if (matchUnico) {
+        const sufixoUnico = (matchUnico[1] || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        return sufixoUnico ? `p${sufixoUnico}` : 'p';
+      }
       const match = ROTULO_DO_PARAGRAFO.exec(rotulo);
       return match ? `§${match[1]}${sufixo(match)}` : undefined;
     }
@@ -430,6 +436,12 @@ export function ancorarDispositivos(doc: LegislativeDocument): LegislativeDocume
   let ultimoArtigoTachado = false;
   /** Quantas redações novas já tomaram o lugar de um artigo tachado, por número-base. */
   const repeticoesDoArtigo = new Map<string, number>();
+  /** Último componente por escopo (pai:tipo) na articulação interna. */
+  const ultimoFilho = new Map<string, string>();
+  /** Se o último componente naquele escopo veio tachado. */
+  const ultimoFilhoTachado = new Map<string, boolean>();
+  /** Repetições de dispositivos tachados por escopo (pai:componente-base). */
+  const repeticoesDeFilho = new Map<string, number>();
 
   const encaixes = doc.blocks.map((block, posicao): Encaixe | undefined => {
     const jaTem = ancoraDe(block);
@@ -441,6 +453,9 @@ export function ancorarDispositivos(doc: LegislativeDocument): LegislativeDocume
       ultimoArtigo = null;
       ultimoArtigoTachado = false;
       repeticoesDoArtigo.clear();
+      ultimoFilho.clear();
+      ultimoFilhoTachado.clear();
+      repeticoesDeFilho.clear();
 
       const designacao = designacaoDe(block);
       /*
@@ -461,6 +476,9 @@ export function ancorarDispositivos(doc: LegislativeDocument): LegislativeDocume
       agrupadores.length = ordem;
       const pai = paiEntre(agrupadores);
       agrupadores[ordem] = posicao;
+      ultimoFilho.clear();
+      ultimoFilhoTachado.clear();
+      repeticoesDeFilho.clear();
 
       return {
         profundidade: PROFUNDIDADE_DOS_AGRUPADORES + ordem,
@@ -536,6 +554,27 @@ export function ancorarDispositivos(doc: LegislativeDocument): LegislativeDocume
         ultimoArtigoTachado = block.identificadorTachado === true;
       } else {
         componente = undefined;
+      }
+    } else if (componente && pai !== undefined) {
+      /*
+       * Para parágrafos, incisos, alíneas e itens: se o dispositivo anterior sob
+       * o mesmo pai (com o mesmo componente) foi tachado, este é nova redação
+       * e ganha sufixo ".0", ".1"... preservando o endereço do tachado e
+       * permitindo que seus filhos pendam deste endereço.
+       */
+      const escopo = `${pai}:${block.type}`;
+      const anterior = ultimoFilho.get(escopo);
+      const anteriorTachado = ultimoFilhoTachado.get(escopo) === true;
+
+      if (componente === anterior && anteriorTachado) {
+        const chaveRepeticao = `${pai}:${componente}`;
+        const proximoSufixo = repeticoesDeFilho.get(chaveRepeticao) ?? 0;
+        repeticoesDeFilho.set(chaveRepeticao, proximoSufixo + 1);
+        componente = `${componente}.${proximoSufixo}`;
+        ultimoFilhoTachado.set(escopo, block.identificadorTachado === true);
+      } else {
+        ultimoFilho.set(escopo, componente);
+        ultimoFilhoTachado.set(escopo, block.identificadorTachado === true);
       }
     }
 

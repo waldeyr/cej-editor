@@ -151,3 +151,110 @@ describe('EditorCanvas — lista de dispositivos', () => {
     expect(bloco.textContent).toContain('Fica instituído o programa.');
   });
 });
+
+describe('EditorCanvas — melhorias de assinaturas, tachados e links', () => {
+  it('renderiza assinaturas com fonte normal e sem classe font-bold', () => {
+    const doc = baseDoc({ assinaturas: ['LUIZ INÁCIO LULA DA SILVA'] });
+    const { container } = renderCanvas(doc);
+    const containerAssinaturas = container.querySelector('.mt-4.text-\\[10pt\\]');
+    expect(containerAssinaturas).toBeTruthy();
+    expect(containerAssinaturas?.className).toContain('font-normal');
+    expect(containerAssinaturas?.className).not.toContain('font-bold');
+  });
+
+  it('aplica espaçamento reduzido (py-0.5) em dispositivos com identificadorTachado', () => {
+    const doc = baseDoc({
+      blocks: [
+        {
+          id: 'b-tachado',
+          type: 'ARTIGO',
+          numberLabel: 'Art. 1º',
+          content: 'Texto revogado.',
+          rawText: 'Texto revogado.',
+          identificadorTachado: true,
+        },
+        {
+          id: 'b-normal',
+          type: 'ARTIGO',
+          numberLabel: 'Art. 1º',
+          content: 'Texto vigente.',
+          rawText: 'Texto vigente.',
+        },
+      ],
+    });
+    const { container } = renderCanvas(doc);
+    const blocoTachado = container.querySelector('#block-b-tachado');
+    const blocoNormal = container.querySelector('#block-b-normal');
+
+    expect(blocoTachado?.className).toContain('py-0.5');
+    expect(blocoTachado?.className).not.toContain('py-[7px]');
+    expect(blocoNormal?.className).toContain('py-[7px]');
+  });
+
+  it('exibe opção "Abrir arquivo" no menu de contexto ao clicar com botão direito sobre link para arquivo', () => {
+    const onOpenFileLink = vi.fn();
+    const doc = baseDoc({
+      blocks: [
+        {
+          id: 'b1',
+          type: 'ARTIGO',
+          numberLabel: 'Art. 1º',
+          content: '<a href="../../2025/Lei/L15141.htm#art217">Lei nº 15.141</a>',
+          rawText: 'Lei nº 15.141',
+        },
+      ],
+    });
+    const { container } = renderCanvas(doc, { onOpenFileLink });
+    const link = container.querySelector('a[href*="L15141.htm"]') as HTMLAnchorElement;
+    expect(link).toBeTruthy();
+
+    fireEvent.contextMenu(link);
+
+    const botaoAbrir = document.body.querySelector('button[aria-label="Abrir arquivo"]') as HTMLButtonElement;
+    expect(botaoAbrir).toBeTruthy();
+    fireEvent.click(botaoAbrir);
+    expect(onOpenFileLink).toHaveBeenCalledWith('../../2025/Lei/L15141.htm#art217');
+  });
+});
+
+describe('EditorCanvas — edição do rótulo do dispositivo', () => {
+  /*
+   * O rótulo editado à mão muda o endereço do dispositivo, e o endereço
+   * derivado da posição (`linkName`) é o que precisa ser refeito: gravar só o
+   * novo rótulo deixaria o dispositivo agora rotulado "Art. 2º" saindo do
+   * arquivo com `<a name="art1">` (invariante 12).
+   */
+  it('apaga o endereço derivado e passa pela renumeração ao gravar o rótulo editado', () => {
+    const onUpdateStructure = vi.fn();
+    const onUpdateDoc = vi.fn();
+    const doc = baseDoc({
+      blocks: [
+        {
+          id: 'b1',
+          type: 'ARTIGO',
+          numberLabel: 'Art. 1º',
+          content: 'Fica instituído o programa.',
+          rawText: 'Fica instituído o programa.',
+          linkName: 'art1',
+        },
+      ],
+    });
+
+    const { container } = renderCanvas(doc, { onUpdateStructure, onUpdateDoc });
+    const rotulo = container.querySelector('span[title="Clique para editar a numeração"]') as HTMLElement;
+    expect(rotulo).toBeTruthy();
+    fireEvent.click(rotulo);
+
+    const campo = container.querySelector('input[aria-label="Numeração do dispositivo"]') as HTMLInputElement;
+    expect(campo).toBeTruthy();
+    fireEvent.change(campo, { target: { value: 'Art. 2º' } });
+    fireEvent.keyDown(campo, { key: 'Enter' });
+
+    expect(onUpdateDoc).not.toHaveBeenCalled();
+    expect(onUpdateStructure).toHaveBeenCalledTimes(1);
+    const [proximo] = onUpdateStructure.mock.calls[0];
+    expect(proximo.blocks[0].numberLabel).toBe('Art. 2º');
+    expect(proximo.blocks[0].linkName).toBeUndefined();
+  });
+});
+

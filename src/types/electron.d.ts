@@ -21,6 +21,12 @@ declare global {
       openRecentFile?: (caminho: string) => Promise<{ filePath: string; buffer: Uint8Array } | null>;
       /** Baixa um endereço no processo principal, fora do alcance da política de origem. */
       fetchUrl?: (url: string) => Promise<{ ok: boolean; bytes?: Uint8Array; error?: string }>;
+      /** Abre uma prévia do ato no navegador padrão do sistema, nos bytes com que ele seria gravado. */
+      abrirPreviaNoNavegador?: (bytes: Uint8Array) => Promise<{ ok: boolean; erro?: string }>;
+      /** Lê um arquivo do disco pelo caminho absoluto. */
+      lerArquivo?: (caminho: string) => Promise<{ filePath: string; buffer: Uint8Array } | null>;
+      /** Entrega ao sistema o anexo que não é ato — o PDF da exposição de motivos. */
+      abrirArquivoNoSistema?: (caminho: string) => Promise<{ ok: boolean; erro?: string }>;
       /** Abre uma janela nova — o navegador já faz isto arrastando a aba para fora. */
       abrirNovaJanela?: () => Promise<{ ok: boolean }>;
       /** Publica os destinos abertos nesta janela, sem transferir o conteúdo dos atos. */

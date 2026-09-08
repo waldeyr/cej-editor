@@ -484,11 +484,11 @@ describe('abertura de ato publicado', () => {
     expect(linhas[2]).toContain('Vide Lei nº 12.702');
   });
 
-  it('não descarta um link solto fora de qualquer <p> na célula de abertura', () => {
+  it('dá linha própria também ao link solto fora de qualquer <p> na célula de abertura', () => {
     // Um link que não está dentro de nenhum dos `<p>` da célula não vira
-    // parágrafo próprio — juntar só os `<p>` e descartar o resto apagaria
-    // esse link da folha. Melhor manter a célula inteira (mesmo que os links
-    // não fiquem cada um na própria linha neste caso) do que perder texto.
+    // parágrafo próprio: enquanto a conta era só dos `<p>`, ele ficava de fora,
+    // a salvaguarda de perda desistia e a célula inteira voltava colada numa
+    // linha só. O que está solto vale por uma linha como o que está num bloco.
     const importado = deserializePlanaltoHtmlToDocument(
       `<html><body>
       <table><tr>
@@ -504,9 +504,45 @@ describe('abertura de ato publicado', () => {
       </body></html>`
     );
 
-    expect(visibleTextOfHtml(importado.avisosPreliminares || '')).toContain('Vide Lei solta');
-    expect(visibleTextOfHtml(importado.avisosPreliminares || '')).toContain('Texto compilado');
-    expect(visibleTextOfHtml(importado.avisosPreliminares || '')).toContain('Índice');
+    const linhas = (importado.avisosPreliminares || '').split('<br>');
+    expect(linhas).toHaveLength(3);
+    expect(visibleTextOfHtml(linhas[0])).toContain('Vide Lei solta');
+    expect(visibleTextOfHtml(linhas[1])).toContain('Texto compilado');
+    expect(visibleTextOfHtml(linhas[2])).toContain('Índice');
+  });
+
+  it('lê o <p> sem fechamento do HTML legado como quebra de linha entre os avisos', () => {
+    /*
+     * A forma do ato publicado, e a da MPV 1.286/2024: `</font><p>` entre um
+     * link e o outro, sem `</p>` nenhum. O leitor abre um parágrafo ali e
+     * engole o que vem depois, de modo que o **primeiro** link fica solto, fora
+     * de todo `<p>` — e os quatro avisos apareciam colados numa linha só.
+     */
+    const importado = deserializePlanaltoHtmlToDocument(
+      `<html><body>
+      <table><tr>
+        <td>
+          <font size="2"><a href="../Exm/Exm-1286-24.pdf">Exposição de Motivos</a></font><p>
+          <font size="2"><a href="#art215">Produção de efeitos</a></font><p>
+          <font size="2"><a href="../../2025/Congresso/adc-46.htm">Vigência encerrada</a></font><p>
+          <font size="2"><a href="../../2025/Lei/L15141.htm#art217">Revogado pela Lei nº 15.141, de 2025</a></font>
+        </td>
+        <td><p align="justify">Cria a Carreira de Desenvolvimento Socioeconômico.</p></td>
+      </tr></table>
+      <p>O PRESIDENTE DA REPÚBLICA adota a seguinte Medida Provisória:</p>
+      <p>Art. 1o Fica criada a Carreira.</p>
+      </body></html>`
+    );
+
+    const linhas = (importado.avisosPreliminares || '').split('<br>');
+    expect(linhas).toHaveLength(4);
+    expect(visibleTextOfHtml(linhas[0])).toContain('Exposição de Motivos');
+    expect(visibleTextOfHtml(linhas[1])).toContain('Produção de efeitos');
+    expect(visibleTextOfHtml(linhas[2])).toContain('Vigência encerrada');
+    expect(visibleTextOfHtml(linhas[3])).toContain('Revogado pela Lei nº 15.141');
+
+    // Cada aviso continua sendo remissão clicável, e nenhuma se perdeu.
+    expect((importado.avisosPreliminares || '').match(/<a[^>]+href=/gi)).toHaveLength(4);
   });
 
   it('sobrevive a uma segunda abertura: os avisos preliminares não se perdem ao reexportar', () => {
@@ -698,5 +734,42 @@ describe('citação do ato alterado', () => {
     });
 
     expect(html).not.toContain('<blockquote>');
+  });
+});
+
+describe('formatação das assinaturas', () => {
+  it('alinha as assinaturas à esquerda, sem recuo, sem negrito e com espaçamento vertical reduzido', () => {
+    const ato = {
+      ...doc,
+      assinaturas: ['LUIZ INÁCIO LULA DA SILVA', 'Fernando Haddad'],
+    };
+    const html = serializeToPlanaltoHtml(ato);
+    expect(html).toContain('text-align: left; text-indent: 0; line-height: normal; margin-top: 2px; margin-bottom: 2px');
+    expect(html).toContain('>LUIZ INÁCIO LULA DA SILVA</span>');
+    expect(html).not.toContain('<b>LUIZ INÁCIO LULA DA SILVA</b>');
+  });
+});
+
+describe('espaçamento de dispositivos tachados', () => {
+  it('diminui as margens verticais quando o dispositivo está tachado', () => {
+    const blocoNormal = serializeBlockToHtml({
+      id: 'b1',
+      type: 'ARTIGO',
+      numberLabel: 'Art. 1º',
+      content: 'Texto vigente.',
+      rawText: 'Texto vigente.',
+    });
+    const blocoTachado = serializeBlockToHtml({
+      id: 'b2',
+      type: 'ARTIGO',
+      numberLabel: 'Art. 1º',
+      content: 'Texto revogado.',
+      rawText: 'Texto revogado.',
+      identificadorTachado: true,
+    });
+
+    expect(blocoNormal).toContain('margin-top: 15px; margin-bottom: 15px');
+    expect(blocoTachado).toContain('margin-top: 2px; margin-bottom: 2px');
+    expect(blocoTachado).not.toContain('margin-top: 15px');
   });
 });

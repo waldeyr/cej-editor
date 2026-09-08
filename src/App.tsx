@@ -30,7 +30,17 @@ import { diagnosticarImportacao, erroDeTamanhoDeImportacao } from './parser/impo
 import { validateLegislativeDocument } from './validator/legislativeValidator';
 import { detectAndDecode, encodeToBytes } from './utils/encoding';
 import { Aba, ArquivoDoAto, EstadoDasAbas, estaSuja, precisaSalvar } from './types/abas';
-import { hrefDeCaminho, nomeDe, relativizar } from './utils/caminhos';
+import {
+  classificarHref,
+  ehCaminhoDeAto,
+  ehCaminhoDePdf,
+  hrefDeCaminho,
+  nomeDe,
+  normalizarCaminho,
+  paraPosix,
+  relativizar,
+  resolverRelativo,
+} from './utils/caminhos';
 import {
   abaAtiva,
   criarAba,
@@ -571,6 +581,22 @@ export const App: React.FC = () => {
    * um arquivo não descarta nada: o ato anterior continua na aba dele, e a
    * pergunta ficou só para quem fecha.
    */
+  /**
+   * O ato recém-lido, pronto para entrar numa aba.
+   *
+   * São duas coisas, e nenhuma pode faltar por onde um ato entre: a codificação
+   * com que este editor grava, e o endereço automático de cada dispositivo
+   * (invariante 12). `ganhouEndereco` diz se o endereço nasceu aqui — é
+   * trabalho que o arquivo no disco não tem, e a aba precisa nascer suja.
+   */
+  const prepararImportado = (
+    loaded: LegislativeDocument
+  ): { doc: LegislativeDocument; ganhouEndereco: boolean } => {
+    const lido: LegislativeDocument = { ...loaded, ...IMPORT_ENCODING };
+    const prepared = ancorarDispositivos(lido);
+    return { doc: prepared, ganhouEndereco: prepared !== lido };
+  };
+
   const loadDocument = (loaded: LegislativeDocument, arquivo: ArquivoDoAto | null = null) => {
     /*
      * O ato chega endereçado: cada dispositivo ganha o seu ponto de ancoragem no
@@ -579,8 +605,7 @@ export const App: React.FC = () => {
      * que vieram do arquivo ficam como estão — são o endereço que as remissões
      * já publicadas citam.
      */
-    const lido: LegislativeDocument = { ...loaded, ...IMPORT_ENCODING };
-    const prepared = ancorarDispositivos(lido);
+    const { doc: prepared, ganhouEndereco } = prepararImportado(loaded);
 
     /*
      * Endereço criado é trabalho não salvo, e a aba tem de dizer isso.
@@ -594,7 +619,6 @@ export const App: React.FC = () => {
      * O ato publicado que já chega inteiramente endereçado não sofre nada disto:
      * `ancorarDispositivos` devolve o mesmo objeto, e a aba abre limpa.
      */
-    const ganhouEndereco = prepared !== lido;
     despachar({
       tipo: 'abrir',
       aba: criarAba(prepared, { arquivo, ...(ganhouEndereco ? { limpo: false } : {}) }),
@@ -621,6 +645,34 @@ export const App: React.FC = () => {
   const informarDiagnostico = (doc: LegislativeDocument) => {
     const avisos = diagnosticarImportacao(doc);
     if (avisos.length) setNotice(`Importado com atenção: ${avisos.join('; ')}.`);
+  };
+
+  const bytesParaDocumento = async (bytes: Uint8Array): Promise<LegislativeDocument> => {
+    const erroDeTamanho = erroDeTamanhoDeImportacao(bytes.byteLength);
+    if (erroDeTamanho) throw new Error(erroDeTamanho);
+    const formato = detectarFormatoDeImportacao(bytes);
+
+    if (formato === 'docx') {
+      const buffer = bytes.slice().buffer as ArrayBuffer;
+      const result = await mammoth.convertToHtml({ arrayBuffer: buffer });
+      const preparo = prepararHtmlDeImportacao(result.value);
+      return completarEmentaDoDocx(deserializePlanaltoHtmlToDocument(preparo.html));
+    }
+
+    if (formato === 'doc') {
+      return parseDocBinarioToLegislativeDocument(bytes);
+    }
+
+    if (formato === 'html') {
+      const decoded = detectAndDecode(bytes);
+      return deserializePlanaltoHtmlToDocument(decoded.text);
+    }
+
+    if (formato === 'rtf') {
+      return parseRtfToLegislativeDocument(detectAndDecode(bytes).text);
+    }
+
+    throw new Error('O formato do arquivo não foi reconhecido. Use um documento RTF, DOC, DOCX ou HTML.');
   };
 
   // Abre pelo formato dos bytes, e não pela extensão que o arquivo recebeu.
@@ -1043,6 +1095,43 @@ export const App: React.FC = () => {
     await performSaveFile(fileName);
   };
 
+  /**
+   * Abre a prévia do ato atual no navegador padrão.
+   *
+   * A prévia vai em bytes, e nos mesmos bytes que "Salvar" gravaria: o arquivo
+   * anuncia `ISO-8859-1` no próprio cabeçalho (invariante 8), e entregá-lo como
+   * texto UTF-8 faria o navegador ler o que o cabeçalho manda e mostrar o ato
+   * com os acentos quebrados — uma prévia que não é a do arquivo.
+   */
+  const handlePreview = async () => {
+    try {
+      const snapshot = currentDoc();
+      const bytes = encodeToBytes(serializeToPlanaltoHtml(snapshot), 'windows-1252', snapshot.hasBom);
+
+      if (window.electronAPI?.abrirPreviaNoNavegador) {
+        const res = await window.electronAPI.abrirPreviaNoNavegador(bytes);
+        if (!res.ok) {
+          setNotice(`Erro ao abrir prévia: ${res.erro || 'falha desconhecida'}`);
+          return;
+        }
+      } else {
+        // O `charset` vai declarado, como no download do ato salvo: sem ele o
+        // navegador leria bytes ISO-8859-1 como UTF-8.
+        const charset = snapshot.declaredEncoding || 'iso-8859-1';
+        const url = URL.createObjectURL(
+          new Blob([bytes.buffer as ArrayBuffer], { type: `text/html;charset=${charset}` })
+        );
+        window.open(url, '_blank');
+        // A aba já carregou; o endereço temporário só ocuparia memória daqui em diante.
+        window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      }
+
+      setNotice('Prévia aberta no navegador.');
+    } catch (err) {
+      setNotice(`Erro ao gerar prévia: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
   // Um ato em branco, numa aba nova.
   const executeNewDoc = () => loadDocument(documentoEmBranco());
 
@@ -1193,6 +1282,173 @@ export const App: React.FC = () => {
       // uma janela futura.
       descartarSessao(copiaId);
       setNotice('Não foi possível abrir uma nova janela.');
+    }
+  };
+
+  /**
+   * Abre um documento legislativo numa janela nova (Electron) ou em nova aba (Web).
+   */
+  const abrirDocEmNovaJanela = async (doc: LegislativeDocument, arquivo: ArquivoDoAto | null = null) => {
+    /*
+     * O ato chega aqui recém-lido do disco, e a janela que o receberá não o
+     * relê: ela o recupera do rascunho, tal como for gravado. Sem o preparo,
+     * o ato aberto pela remissão seria o único a entrar no editor sem endereço
+     * de dispositivo e sem a codificação de gravação.
+     */
+    const { doc: preparado, ganhouEndereco } = prepararImportado(doc);
+    const novaAbaId = novoIdDeAba();
+    const novoArquivo = arquivo ? { ...arquivo, handle: undefined } : null;
+    const novaAba = criarAba(preparado, {
+      id: novaAbaId,
+      arquivo: novoArquivo,
+      ...(ganhouEndereco ? { limpo: false } : {}),
+    });
+    const rotulo = rotuloDaAba(novaAba);
+
+    if (window.electronAPI?.abrirNovaJanela) {
+      gravarRascunho({
+        abaId: novaAbaId,
+        doc: preparado,
+        arquivo: novoArquivo,
+        rotulo,
+        gravadoEm: Date.now(),
+      });
+      const novaJanelaId = novoIdDeJanela();
+      gravarSessao(novaJanelaId, { abas: [novaAbaId], ativa: novaAbaId, gravadaEm: Date.now() });
+
+      const resultado = await window.electronAPI.abrirNovaJanela();
+      if (!resultado?.ok) {
+        descartarSessao(novaJanelaId);
+        setNotice('Não foi possível abrir uma nova janela.');
+      }
+    } else {
+      despachar({ tipo: 'abrir', aba: novaAba });
+      setNotice('Ato aberto em nova aba.');
+    }
+  };
+
+  /**
+   * Abre o arquivo apontado pela remissão (link) em uma nova janela.
+   */
+  const handleOpenFileLink = async (href: string) => {
+    const classificado = classificarHref(href);
+
+    if (classificado.forma === 'vazio') return;
+
+    if (classificado.forma === 'ancora') {
+      handleNavigateAnchor(classificado.nome);
+      return;
+    }
+
+    if (classificado.forma === 'externo') {
+      if (window.electronAPI?.fetchUrl && (classificado.protocolo === 'http' || classificado.protocolo === 'https')) {
+        try {
+          const res = await window.electronAPI.fetchUrl(classificado.href);
+          if (res.ok && res.bytes) {
+            const importado = await bytesParaDocumento(res.bytes);
+            const nome = nomeDe(new URL(classificado.href).pathname) || 'ato-baixado.html';
+            await abrirDocEmNovaJanela(importado, { nome, origem: classificado.href });
+            return;
+          }
+        } catch {
+          // Segue para fallback no navegador
+        }
+      }
+      window.open(classificado.href, '_blank');
+      return;
+    }
+
+    if (classificado.forma === 'relativo') {
+      /*
+       * A recusa na web é outra, e é assim de propósito (invariante 11): o
+       * navegador não revela a pasta de arquivo nenhum, de modo que mandar
+       * salvar o ato não destravaria nada — o redator tentaria de novo, mais
+       * forte, e continuaria sem abrir a remissão.
+       */
+      if (!window.electronAPI?.lerArquivo) {
+        setNotice(
+          'Abrir a remissão de um ato para outro precisa do aplicativo de mesa: só nele o editor sabe em que pasta cada arquivo está.'
+        );
+        return;
+      }
+
+      const abaCorrente = estado.abas.find((a) => a.id === estado.ativa);
+      const caminhoOrigem = abaCorrente?.arquivo?.caminho;
+
+      if (!caminhoOrigem) {
+        setNotice('Salve este ato em arquivo antes de abrir a remissão: o caminho dela é contado a partir de onde ele está.');
+        return;
+      }
+
+      const caminhoDestino = resolverRelativo(caminhoOrigem, classificado.caminho);
+
+      const abaJaAberta = estado.abas.find(
+        (a) =>
+          a.arquivo?.caminho &&
+          normalizarCaminho(paraPosix(a.arquivo.caminho)) === normalizarCaminho(paraPosix(caminhoDestino))
+      );
+      if (abaJaAberta) {
+        await abrirCopiaAbaEmNovaJanela(abaJaAberta.id);
+        return;
+      }
+
+      const nomeDoDestino = nomeDe(caminhoDestino);
+
+      /*
+       * Nem toda remissão leva a um ato: a medida provisória cita a exposição
+       * de motivos que a acompanha, em PDF. Ela vai para o programa que o
+       * sistema usa, e não para uma aba do editor — e vai pelo caminho, sem
+       * passar pelo editor, porque o editor não a leria.
+       */
+      if (ehCaminhoDePdf(caminhoDestino)) {
+        const aberto = await window.electronAPI.abrirArquivoNoSistema?.(caminhoDestino);
+        setNotice(
+          aberto?.ok
+            ? `${nomeDoDestino} aberto fora do editor.`
+            : `Não foi possível abrir ${nomeDoDestino}: ${aberto?.erro || 'falha desconhecida'}.`
+        );
+        return;
+      }
+
+      try {
+        const lido = await window.electronAPI.lerArquivo(caminhoDestino);
+        /*
+         * O processo principal só entrega arquivo de ato — é ele que decide, e
+         * a recusa chega aqui como ausência. Distinguir as duas por extensão é
+         * o que separa "esse arquivo não está aí" de "esse arquivo não é um
+         * ato": dizer "não encontrado" de um `.xlsx` que está lá mandaria o
+         * redator procurar o que não se perdeu.
+         */
+        if (!lido || !lido.buffer) {
+          setNotice(
+            ehCaminhoDeAto(caminhoDestino)
+              ? `Arquivo não encontrado: ${nomeDoDestino}`
+              : `${nomeDoDestino} não é um ato normativo, e o editor não o abre.`
+          );
+          return;
+        }
+
+        const formato = detectarFormatoDeImportacao(lido.buffer);
+        if (formato === 'unknown') {
+          setNotice(`${nomeDoDestino} não está num formato que o editor leia.`);
+          return;
+        }
+
+        /*
+         * O caminho só acompanha o ato quando o arquivo é HTML — é o único que
+         * "Salvar" devolve ao arquivo de origem. Guardá-lo num `.rtf` ou `.doc`
+         * faria "Salvar" escrever HTML padrão Planalto por cima do arquivo do
+         * redator, calado. Quem decide são os bytes, e não a extensão: a CEJ
+         * distribui RTF com nome `.doc`.
+         */
+        const docLido = await bytesParaDocumento(lido.buffer);
+        await abrirDocEmNovaJanela(docLido, {
+          nome: nomeDoDestino,
+          ...(formato === 'html' ? { caminho: caminhoDestino } : {}),
+        });
+      } catch (err) {
+        setNotice(`Erro ao abrir arquivo: ${err instanceof Error ? err.message : String(err)}`);
+      }
     }
   };
 
@@ -1681,14 +1937,14 @@ export const App: React.FC = () => {
      */
     const base =
       strikethroughResult && strikethroughResult.fullyCoveredTargets.length > 0
-        ? {
+        ? ancorarDispositivos({
             ...docRef.current,
             blocks: docRef.current.blocks.map((block) =>
               strikethroughResult!.fullyCoveredTargets.includes(blockTarget(block.id))
                 ? { ...block, identificadorTachado: strikethroughResult!.applied }
                 : block
             ),
-          }
+          })
         : docRef.current;
 
     commitSegments(segments, format, base);
@@ -1986,6 +2242,7 @@ export const App: React.FC = () => {
         onInsertTable={handleOpenTableModal}
         onSave={handleSave}
         onSaveAs={handleSaveAs}
+        onPreview={handlePreview}
         onApplyBlockType={handleApplyBlockType}
         onApplyPart={handleApplyPart}
         onRenumber={handleRenumber}
@@ -2046,6 +2303,7 @@ export const App: React.FC = () => {
           onSelectBlock={setSelectedBlockId}
           issues={issues}
           onNavigateAnchor={handleNavigateAnchor}
+          onOpenFileLink={handleOpenFileLink}
           onInsertAnchor={() => handleFormatInline('anchor')}
           onInsertLink={() => handleFormatInline('link')}
           onStrikethrough={() => handleFormatInline('strikethrough')}

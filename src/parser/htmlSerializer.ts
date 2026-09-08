@@ -139,8 +139,8 @@ export function serializeToPlanaltoHtml(doc: LegislativeDocument): string {
     .map((ass, index) => {
       const align = resolvedAlignForTarget(doc, assinaturaTarget(index));
       return `
-	<p class="MsoNormal" style="text-align: ${align}; text-indent: ${indentForAlign(align)}; line-height: normal; margin-top: 15px; margin-bottom: 15px">
-	<span style="font-size:10.0pt;font-family:&quot;Arial&quot;,sans-serif;color:black"><b>${ass}</b></span></p>`;
+	<p class="MsoNormal" style="text-align: ${align}; text-indent: 0; line-height: normal; margin-top: 2px; margin-bottom: 2px">
+	<span style="font-size:10.0pt;font-family:&quot;Arial&quot;,sans-serif;color:black">${ass}</span></p>`;
     })
     .join('\n');
 
@@ -432,17 +432,21 @@ export function serializeBlockToHtml(block: LegislativeBlock): string {
 \t\t${negritoAbre}<span style="font-size:10.0pt;font-family:&quot;Arial&quot;,sans-serif;color:black">${anchor}${abre}${denominacao}${block.content}${fecha}</span>${negritoFecha}</p>`);
   }
 
+  const margins = block.identificadorTachado
+    ? 'margin-top: 2px; margin-bottom: 2px'
+    : 'margin-top: 15px; margin-bottom: 15px';
+
   /*
    * O parágrafo do dispositivo citado tem estilo próprio no padrão Planalto —
    * `Textbody0` com a linha de base alinhada —, e é o que o arquivo publicado
    * escreve dentro dos `<blockquote>`.
    */
   if (estaEmCitacao(block)) {
-    return recolhido(`\t\t\t<p class="Textbody0" style="text-align: ${align}; text-indent: ${indent}; vertical-align: baseline; margin-right: 0cm; margin-top: 15px; margin-bottom: 15px" data-block-id="${block.id}">
+    return recolhido(`\t\t\t<p class="Textbody0" style="text-align: ${align}; text-indent: ${indent}; vertical-align: baseline; margin-right: 0cm; ${margins}" data-block-id="${block.id}">
 \t\t\t<span style="font-size:10.0pt;font-family:&quot;Arial&quot;,sans-serif">${anchor}${abre}${labelPrefix}${block.content}${fecha}${novaRedacao}</span></p>`);
   }
 
-  return `\t<p class="MsoNormal" style="text-align: ${align}; text-indent: ${indent}; line-height: normal; margin-top: 15px; margin-bottom: 15px" data-block-id="${block.id}">
+  return `\t<p class="MsoNormal" style="text-align: ${align}; text-indent: ${indent}; line-height: normal; ${margins}" data-block-id="${block.id}">
 \t<span style="font-size:10.0pt;font-family:&quot;Arial&quot;,sans-serif;color:black">${anchor}${labelPrefix}${block.content}${novaRedacao}</span></p>`;
 }
 
@@ -771,39 +775,65 @@ function absorverParagrafo(
   });
 }
 
+/** Etiquetas que, na célula de abertura, valem por quebra de linha. */
+const BLOCO_NA_CELULA = ['p', 'div', 'li'];
+
 /**
  * O texto da célula esquerda da tabela de abertura ("Vide", "Texto
- * compilado", "Índice"…), um link por linha.
+ * compilado", "Índice"…), **um link por linha**.
  *
  * `sanitizeInlineHtml` não deixa passar `<p>` nem `<div>` — são etiquetas de
  * bloco, fora da lista do que um dispositivo pode conter — e os apaga sem
- * inserir quebra no lugar. O Planalto separa os links com `<br>` dentro de um
- * único `<font>`, e esse caso passa direto; mas um `.docx`/`.doc`/`.rtf` cuja
- * célula chegou como um `<p>` por link (a forma natural de quem digita cada
- * link numa linha própria no Word) tinha os links colados numa linha só ao
- * reabrir — exatamente o que a convenção pede que nunca aconteça.
+ * inserir quebra no lugar. O Planalto às vezes separa os links com `<br>`
+ * dentro de um único `<font>`, e esse caso passa direto; nos outros dois, não:
+ *
+ * - o `.docx`/`.doc`/`.rtf` traz um `<p>` por link, que é como se digita cada
+ *   link numa linha própria no Word;
+ * - o ato publicado usa o `<p>` **sem fechamento** como quebra, à moda do HTML
+ *   dos anos noventa: `…</font><p>\n<font>…`. O leitor de HTML abre um
+ *   parágrafo ali e engole o que vem depois, de modo que o **primeiro** link
+ *   fica solto, fora de todo `<p>` — é o caso da MPV 1.286/2024.
+ *
+ * Por isso a leitura é por nó, e não por filho `<p>`: o que estiver solto vale
+ * por uma linha tanto quanto o que estiver dentro de um bloco. Enquanto a conta
+ * era só dos `<p>`, o primeiro link ficava de fora, a salvaguarda de perda
+ * desistia — e os quatro avisos voltavam colados numa linha só.
  */
 function avisosDaCelulaDeAbertura(celula: Element): string {
   const celulaInteira = sanitizeInlineHtml(celula.innerHTML).trim();
-  const paragrafos = Array.from(celula.children).filter((filho) =>
-    ['p', 'div', 'li'].includes(filho.tagName.toLowerCase())
-  );
-  if (paragrafos.length > 1) {
-    const juntado = paragrafos
-      .map((paragrafo) => sanitizeInlineHtml(paragrafo.innerHTML).trim())
-      .filter((texto) => visibleTextOfHtml(texto))
-      .join('<br>');
-    /*
-     * Um link solto entre os `<p>` — fora de qualquer um deles — não vira
-     * parágrafo próprio e ficaria fora do `.map` acima: comparar o texto
-     * visível dos dois lados (sem espaço, que a formatação da fonte pode
-     * variar) é o que garante que nada da célula ficou para trás antes de
-     * trocar o conteúdo inteiro pela versão um-link-por-linha.
-     */
-    const semEspaco = (texto: string) => visibleTextOfHtml(texto).replace(/\s+/g, '');
-    if (semEspaco(juntado) === semEspaco(celulaInteira)) return juntado;
+
+  const linhas: string[] = [];
+  let corrente = '';
+  const fechar = () => {
+    const limpo = sanitizeInlineHtml(corrente).trim();
+    if (visibleTextOfHtml(limpo)) linhas.push(limpo);
+    corrente = '';
+  };
+
+  for (const no of Array.from(celula.childNodes)) {
+    const elemento = no.nodeType === 1 ? (no as Element) : null;
+    if (elemento && BLOCO_NA_CELULA.includes(elemento.tagName.toLowerCase())) {
+      fechar();
+      corrente = elemento.innerHTML;
+      fechar();
+      continue;
+    }
+    corrente += elemento ? elemento.outerHTML : no.textContent || '';
   }
-  return celulaInteira;
+  fechar();
+
+  if (linhas.length < 2) return celulaInteira;
+
+  const juntado = linhas.join('<br>');
+  /*
+   * A conta por nó não pode perder nada da célula: comparar o texto visível dos
+   * dois lados (sem espaço, que a formatação da fonte pode variar) é o que
+   * garante isso antes de trocar o conteúdo inteiro pela versão
+   * um-link-por-linha. Quando a comparação não fecha, fica o que veio — colado,
+   * mas inteiro.
+   */
+  const semEspaco = (texto: string) => visibleTextOfHtml(texto).replace(/\s+/g, '');
+  return semEspaco(juntado) === semEspaco(celulaInteira) ? juntado : celulaInteira;
 }
 
 /**

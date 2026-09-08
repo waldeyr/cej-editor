@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { LegislativeDocument } from '../types/legislative';
-import { blockTarget, moverParaParte, partTarget } from './docTargets';
+import { blockTarget, htmlToPlainText, moverParaParte, partTarget } from './docTargets';
 
 const ato: LegislativeDocument = {
   title: 'DECRETO Nº 13.091',
@@ -145,5 +145,21 @@ describe('fazer do texto selecionado uma parte que abre o ato', () => {
     };
 
     expect(moverParaParte(comVazio, 'ementa', [blockTarget('b0')])).toBe(comVazio);
+  });
+});
+
+describe('texto legível de um trecho de HTML', () => {
+  it('lê a quebra de linha como separador de palavras', () => {
+    // A célula de avisos do ato publicado guarda um item por linha, e o
+    // `textContent` do navegador ignora o `<br>`: sem separá-lo, "Vigência" e
+    // "encerrada" saíam coladas na palavra da linha vizinha.
+    expect(htmlToPlainText('cargo/<br>função')).toBe('cargo/ função');
+    expect(htmlToPlainText('<a href="#art215">Produção de efeitos</a><br/><a href="#art1">Vigência</a>')).toBe(
+      'Produção de efeitos Vigência'
+    );
+  });
+
+  it('não deixa espaço dobrado onde a quebra já vinha entre espaços', () => {
+    expect(htmlToPlainText('primeira linha <br> segunda linha')).toBe('primeira linha segunda linha');
   });
 });

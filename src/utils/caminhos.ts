@@ -160,6 +160,47 @@ export function hrefDeCaminho(caminhoRelativo: string, ancora?: string): string 
   return `${caminho}#${ancora}`;
 }
 
+/**
+ * Os arquivos que compõem um projeto de atos, pela extensão.
+ *
+ * `.htm` e `.html` são o ato publicado; `.rtf`, `.doc` e `.docx` são a minuta
+ * que a CEJ distribui. O `.pdf` fica de fora de propósito: ele é anexo do
+ * projeto (a exposição de motivos que a medida provisória cita), e o editor
+ * não o lê — quem o abre é o sistema.
+ */
+const EXTENSOES_DE_ATO = ['.htm', '.html', '.rtf', '.doc', '.docx'];
+
+/** A extensão em minúsculas, com o ponto: `a/B.HTM` → `.htm`. */
+const extensaoDe = (caminho: string): string => {
+  const nome = nomeDe(caminho);
+  const corte = nome.lastIndexOf('.');
+  return corte <= 0 ? '' : nome.slice(corte).toLowerCase();
+};
+
+/**
+ * O que uma remissão pode trazer do disco para dentro do editor.
+ *
+ * **Isto não é sobre a forma do `href`, que continua relativa** (invariante 11):
+ * é sobre o arquivo em que o caminho relativo desemboca depois de resolvido. O
+ * `href` vem de dentro de um ato — texto de arquivo, não pedido de quem usa o
+ * programa —, e um ato de procedência qualquer pode citar
+ * `../../../../../.ssh/id_rsa`: a folha desenharia "Abrir arquivo — id_rsa" e o
+ * clique traria a chave para dentro de uma aba, de onde ela sai salva ou
+ * publicada.
+ *
+ * **Subir pastas é legítimo e é a regra**, não a exceção: `../../2025/Lei/
+ * L15141.htm` é a forma da árvore do Planalto, e o projeto em que o redator
+ * trabalha é uma árvore de pastas inteira, não uma pasta só. Por isso a defesa
+ * não é proibir `..` nem exigir que o destino fique abaixo do ato — seria
+ * quebrar a remissão que este editor existe para escrever. O que se exige é que
+ * o destino seja um arquivo do projeto.
+ */
+export const ehCaminhoDeAto = (caminho: string): boolean =>
+  EXTENSOES_DE_ATO.includes(extensaoDe(caminho));
+
+/** O anexo do projeto que o editor não lê e o sistema abre. */
+export const ehCaminhoDePdf = (caminho: string): boolean => extensaoDe(caminho) === '.pdf';
+
 /** O que uma remissão é, decidido só pela forma do `href`. */
 export function classificarHref(href: string): FormaDeHref {
   const limpo = href.trim();

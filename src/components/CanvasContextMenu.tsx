@@ -1,5 +1,5 @@
 import React from 'react';
-import { Anchor, CornerUpRight, Link2, Link2Off, Unlink } from 'lucide-react';
+import { Anchor, CornerUpRight, ExternalLink, Link2, Link2Off, Unlink } from 'lucide-react';
 import { ContextMenu, ContextMenuItem } from './ContextMenu';
 
 /** Remissão sob o cursor no momento do clique com o botão direito. */
@@ -7,6 +7,8 @@ export interface CanvasMenuLink {
   element: HTMLElement;
   /** Nome da âncora, quando o destino é interno ao ato (`href="#..."`). */
   anchorName?: string;
+  /** Endereço completo da remissão (href). */
+  href?: string;
 }
 
 /** Ponto de ancoragem sob o cursor. */
@@ -29,6 +31,7 @@ interface CanvasContextMenuProps {
   onInsertAnchor: () => void;
   onInsertLink: () => void;
   onFollowAnchor: (name: string) => void;
+  onOpenFileLink?: (href: string) => void;
   onRemoveLink: (element: HTMLElement) => void;
   onRemoveAnchorPoint: (element: HTMLElement) => void;
   onClose: () => void;
@@ -47,6 +50,7 @@ export const CanvasContextMenu: React.FC<CanvasContextMenuProps> = ({
   onInsertAnchor,
   onInsertLink,
   onFollowAnchor,
+  onOpenFileLink,
   onRemoveLink,
   onRemoveAnchorPoint,
   onClose,
@@ -55,6 +59,16 @@ export const CanvasContextMenu: React.FC<CanvasContextMenuProps> = ({
 
   return (
     <ContextMenu x={menu.x} y={menu.y} ariaLabel="Ações sobre o trecho" onClose={onClose}>
+      {link?.href && !link.href.startsWith('#') && onOpenFileLink && (
+        <ContextMenuItem
+          label="Abrir arquivo"
+          hint={link.href.split('#')[0].split('/').pop()}
+          icon={<ExternalLink size={14} />}
+          onActivate={() => onOpenFileLink(link.href as string)}
+          onClose={onClose}
+        />
+      )}
+
       {link?.anchorName && (
         <ContextMenuItem
           label="Ir para a âncora"
