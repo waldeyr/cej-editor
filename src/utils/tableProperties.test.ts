@@ -74,4 +74,28 @@ describe('propriedades de tabela', () => {
     expect(restored.columnWidth).toBe('4.5');
     expect(restored.altTitle).toBe('Valores por grupo');
   });
+
+  it('preserva estilos legados de célula quando uma aba diferente é aplicada', () => {
+    const legacy = '<table><tbody><tr><td style="padding: 6px; background: #ffeeaa">Valor</td></tr></tbody></table>';
+    const next = readTableProperties(legacy);
+    next.preferredWidth = '10';
+
+    const result = applyTableProperties(legacy, next, { row: 0, column: 0 }, new Set(['preferredWidth']));
+    const document = new DOMParser().parseFromString(result, 'text/html');
+    const cell = document.querySelector('td') as HTMLElement;
+
+    expect(document.querySelector('table')?.style.width).toBe('10cm');
+    expect(cell.style.padding).toBe('6px');
+    expect(cell.style.background).toBe('rgb(255, 238, 170)');
+  });
+
+  it('devolve a linha ao corpo da tabela quando o cabeçalho repetido é desmarcado', () => {
+    const header = applyTableProperties(html, properties, { row: 0, column: 0 }, new Set(['repeatHeader']));
+    const withoutHeader = { ...readTableProperties(header, { row: 0, column: 0 }), repeatHeader: false };
+    const result = applyTableProperties(header, withoutHeader, { row: 0, column: 0 }, new Set(['repeatHeader']));
+    const document = new DOMParser().parseFromString(result, 'text/html');
+
+    expect(document.querySelector('thead')).toBeNull();
+    expect(document.querySelector('tbody tr')?.textContent).toContain('Grupo');
+  });
 });

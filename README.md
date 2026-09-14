@@ -14,11 +14,11 @@ O CEJ-EDITOR é uma aplicação Web e Desktop (Electron) destinada ao suporte à
 - **Renumeração**: Botão que refaz a numeração dos dispositivos pela ordem em que eles estão no ato — de todo o texto, ou apenas do trecho selecionado. Rótulos escritos à mão, como o `Art. 5º-A` de uma inclusão ou o `Parágrafo único.`, são preservados e não deslocam a série.
 - **Alinhamento e Formatação de Texto**: Botões para alinhamento (à esquerda, centralizado, à direita e justificado), negrito, itálico, sublinhado, sobrescrito, subscrito e limpeza de formatação, além da inserção de links externos e âncoras internas. Todos agem sobre o trecho selecionado, ainda que ele atravesse mais de um dispositivo.
 - **Remissões Visíveis**: O destino de cada remissão da folha aparece em etiqueta ao passar o ponteiro sobre ela — a URL, no caso de link externo; o nome da âncora e o dispositivo a que ela leva, no caso de remissão interna ao ato.
-- **Edição Avançada de Tabelas**: Importação RTF de tabelas com mesclagem horizontal/vertical (`colspan`/`rowspan`), adição de células completando a coluna (à esquerda e à direita), mesclagem e separação (split) aplicadas à célula selecionada e redimensionamento individual.
+- **Edição Avançada de Tabelas**: Importação RTF de tabelas com mesclagem horizontal/vertical (`colspan`/`rowspan`), adição de células completando a coluna (à esquerda e à direita), mesclagem e separação (split) aplicadas à célula selecionada e redimensionamento individual. O botão de propriedades no canto superior esquerdo abre controles de tabela, linha, coluna, célula e texto alternativo.
 - **Importação de Word**: Conversão local de documentos DOCX para HTML antes da classificação legislativa, preservando parágrafos e tabelas compatíveis.
 - **Controle de Histórico**: Pilha de histórico para desfazer e refazer alterações (até 50 estados) via interface e atalhos de teclado (`Ctrl+Z` e `Ctrl+Y`).
 - **Validação Normativa**: Verificação de consistência e sequenciamento numérico dos dispositivos em tempo real.
-- **Versão à vista**: A barra de estado, no rodapé, fecha com a versão do programa — `v0.3.5` —, que é a mesma do instalador baixado e a mesma da publicação no GitHub. É o número a informar ao relatar um defeito.
+- **Versão à vista**: A barra de estado, no rodapé, fecha com a versão do programa — `v0.3.6` —, que é a mesma do instalador baixado e a mesma da publicação no GitHub. É o número a informar ao relatar um defeito.
 
 ## Interface do Usuário
 
@@ -96,8 +96,8 @@ npm run build:desktop
 ```
 
 Os artefatos gerados serão salvos no diretório `dist-desktop/`, com a versão no nome
-de cada arquivo — `CEJ-EDITOR-0.3.5.dmg`, `CEJ-EDITOR Setup 0.3.5.exe`,
-`CEJ-EDITOR-0.3.5.AppImage` e assim por diante.
+de cada arquivo — `CEJ-EDITOR-0.3.6.dmg`, `CEJ-EDITOR Setup 0.3.6.exe`,
+`CEJ-EDITOR-0.3.6.AppImage` e assim por diante.
 
 #### Gerar cada distribuição individualmente
 
@@ -135,7 +135,7 @@ que roda em executores nativos de cada plataforma.
 
 ## Versão e Publicação
 
-A versão corrente é a **v0.3.5**, declarada como `0.3.5` no `package.json`. A numeração
+A versão corrente é a **v0.3.6**, declarada como `0.3.6` no `package.json`. A numeração
 foi reiniciada abaixo de 1.0 para refletir a maturidade real do editor: a marca 1.0
 fica reservada para quando o ciclo completo — importar, redigir, validar e exportar —
 estiver homologado pela área técnica.
@@ -144,15 +144,15 @@ Uma versão é publicada empurrando uma tag `vX.Y.Z` igual à versão do `packag
 
 ```bash
 # 1. Ajustar a versão no package.json e no package-lock.json de uma vez
-npm version 0.3.5 --no-git-tag-version
+npm version 0.3.6 --no-git-tag-version
 
 # 2. Registrar o commit da versão
-git commit -am "v0.3.5"
+git commit -am "v0.3.6"
 
 # 3. Criar e empurrar a tag
-git tag -a v0.3.5 -m "CEJ-EDITOR v0.3.5"
+git tag -a v0.3.6 -m "CEJ-EDITOR v0.3.6"
 git push origin main
-git push origin v0.3.5
+git push origin v0.3.6
 ```
 
 O `npm version` é o que mantém o `package-lock.json` junto: a integração roda
@@ -187,4 +187,3 @@ nada — serve para conferir que o empacotamento continua de pé fora de uma ver
 ## Licença
 
 Este projeto está licenciado sob a licença [Apache 2.0](LICENSE).
-

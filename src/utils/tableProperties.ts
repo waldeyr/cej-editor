@@ -32,6 +32,8 @@ export interface TableProperties {
   altDescription: string;
 }
 
+export type TablePropertyName = keyof TableProperties;
+
 const EMPTY_PROPERTIES: TableProperties = {
   preferredWidth: '',
   widthUnit: 'cm',
@@ -195,86 +197,121 @@ export function readTableProperties(html: string, position: TableCellPosition = 
 }
 
 function moveRowToHeader(table: HTMLTableElement, row: HTMLTableRowElement, repeat: boolean): void {
-  if (!repeat) return;
-  let thead = table.querySelector(':scope > thead');
-  if (!thead) {
-    thead = table.ownerDocument.createElement('thead');
-    const before = table.querySelector(':scope > tbody') || null;
-    table.insertBefore(thead, before);
+  if (repeat) {
+    let thead = table.querySelector(':scope > thead');
+    if (!thead) {
+      thead = table.ownerDocument.createElement('thead');
+      const before = table.querySelector(':scope > tbody') || null;
+      table.insertBefore(thead, before);
+    }
+    thead.appendChild(row);
+    return;
   }
-  thead.appendChild(row);
+
+  const parent = row.parentElement;
+  if (parent?.tagName !== 'THEAD') return;
+  let tbody = table.querySelector(':scope > tbody');
+  if (!tbody) {
+    tbody = table.ownerDocument.createElement('tbody');
+    table.appendChild(tbody);
+  }
+  tbody.insertBefore(row, tbody.firstChild);
+  if (!parent.children.length) parent.remove();
 }
 
 /** Aplica um único estado atômico e devolve o HTML que será gravado no bloco. */
 export function applyTableProperties(
   html: string,
   properties: TableProperties,
-  position: TableCellPosition = { row: 0, column: 0 }
+  position: TableCellPosition = { row: 0, column: 0 },
+  changedFields?: ReadonlySet<TablePropertyName>
 ): string {
   const table = tableFromHtml(html);
   if (!table) return html;
 
-  const preferredWidth = cssLength(properties.preferredWidth, properties.widthUnit);
-  if (preferredWidth) table.style.width = preferredWidth;
-  else table.style.removeProperty('width');
+  const changed = (...names: TablePropertyName[]) =>
+    !changedFields || names.some((name) => changedFields.has(name));
 
-  const indent = cssLength(properties.indent);
-  table.dataset.cejTableAlignment = properties.alignment;
-  table.dataset.cejTableWrapping = properties.wrapping;
-  if (properties.wrapping === 'around') {
-    table.style.float = properties.alignment === 'right' ? 'right' : 'left';
-    table.style.marginLeft = indent || '0cm';
-    table.style.marginRight = '0cm';
-  } else {
-    table.style.removeProperty('float');
-    if (properties.alignment === 'center') {
-      table.style.marginLeft = 'auto';
-      table.style.marginRight = 'auto';
-    } else if (properties.alignment === 'right') {
-      table.style.marginLeft = 'auto';
+  if (changed('preferredWidth', 'widthUnit')) {
+    const preferredWidth = cssLength(properties.preferredWidth, properties.widthUnit);
+    if (preferredWidth) table.style.width = preferredWidth;
+    else table.style.removeProperty('width');
+  }
+
+  if (changed('alignment', 'indent', 'wrapping')) {
+    const indent = cssLength(properties.indent);
+    table.dataset.cejTableAlignment = properties.alignment;
+    table.dataset.cejTableWrapping = properties.wrapping;
+    if (properties.wrapping === 'around') {
+      table.style.float = properties.alignment === 'right' ? 'right' : 'left';
+      table.style.marginLeft = indent || '0cm';
       table.style.marginRight = '0cm';
     } else {
-      table.style.marginLeft = indent || '0cm';
-      table.style.marginRight = 'auto';
+      table.style.removeProperty('float');
+      if (properties.alignment === 'center') {
+        table.style.marginLeft = 'auto';
+        table.style.marginRight = 'auto';
+      } else if (properties.alignment === 'right') {
+        table.style.marginLeft = 'auto';
+        table.style.marginRight = '0cm';
+      } else {
+        table.style.marginLeft = indent || '0cm';
+        table.style.marginRight = 'auto';
+      }
     }
   }
 
   const rows = rowsOf(table);
   const row = rows[position.row] || rows[0];
   if (row) {
-    const height = cssLength(properties.rowHeight);
-    if (height) row.style.height = height;
-    else row.style.removeProperty('height');
-    row.dataset.cejHeightRule = properties.rowHeightRule;
-    row.style.minHeight = properties.rowHeightRule === 'minimum' && height ? height : '';
-    if (properties.rowHeightRule === 'minimum') row.style.removeProperty('height');
-    row.style.breakInside = properties.preventRowBreak ? 'avoid' : '';
-    row.dataset.cejRepeatHeader = String(properties.repeatHeader);
-    moveRowToHeader(table, row, properties.repeatHeader);
+    if (changed('rowHeight', 'rowHeightRule')) {
+      const height = cssLength(properties.rowHeight);
+      if (height) row.style.height = height;
+      else row.style.removeProperty('height');
+      row.dataset.cejHeightRule = properties.rowHeightRule;
+      row.style.minHeight = properties.rowHeightRule === 'minimum' && height ? height : '';
+      if (properties.rowHeightRule === 'minimum') row.style.removeProperty('height');
+    }
+    if (changed('preventRowBreak')) row.style.breakInside = properties.preventRowBreak ? 'avoid' : '';
+    if (changed('repeatHeader')) {
+      row.dataset.cejRepeatHeader = String(properties.repeatHeader);
+      moveRowToHeader(table, row, properties.repeatHeader);
+    }
   }
 
-  const columnWidth = cssLength(properties.columnWidth);
-  if (columnWidth) {
+  if (changed('columnWidth')) {
+    const columnWidth = cssLength(properties.columnWidth);
     const columns = ensureColgroup(table);
     const column = columns[position.column];
-    if (column) column.style.width = columnWidth;
+    if (column) {
+      if (columnWidth) column.style.width = columnWidth;
+      else column.style.removeProperty('width');
+    }
   }
 
   const cell = cellAt(table, position) || cellAt(table, { row: 0, column: 0 });
   if (cell) {
-    cell.style.textAlign = properties.cellHorizontalAlign;
-    cell.style.verticalAlign = properties.cellVerticalAlign;
-    const padding = cssLength(properties.cellPadding);
-    if (padding) cell.style.padding = padding;
-    else cell.style.removeProperty('padding');
-    if (properties.cellBackground.trim()) cell.style.backgroundColor = properties.cellBackground.trim();
-    else cell.style.removeProperty('background-color');
+    if (changed('cellHorizontalAlign')) cell.style.textAlign = properties.cellHorizontalAlign;
+    if (changed('cellVerticalAlign')) cell.style.verticalAlign = properties.cellVerticalAlign;
+    if (changed('cellPadding')) {
+      const padding = cssLength(properties.cellPadding);
+      if (padding) cell.style.padding = padding;
+      else cell.style.removeProperty('padding');
+    }
+    if (changed('cellBackground')) {
+      if (properties.cellBackground.trim()) cell.style.backgroundColor = properties.cellBackground.trim();
+      else cell.style.removeProperty('background-color');
+    }
   }
 
-  if (properties.altTitle.trim()) table.setAttribute('title', properties.altTitle.trim());
-  else table.removeAttribute('title');
-  if (properties.altDescription.trim()) table.dataset.cejAltDescription = properties.altDescription.trim();
-  else delete table.dataset.cejAltDescription;
+  if (changed('altTitle')) {
+    if (properties.altTitle.trim()) table.setAttribute('title', properties.altTitle.trim());
+    else table.removeAttribute('title');
+  }
+  if (changed('altDescription')) {
+    if (properties.altDescription.trim()) table.dataset.cejAltDescription = properties.altDescription.trim();
+    else delete table.dataset.cejAltDescription;
+  }
 
   return table.outerHTML;
 }

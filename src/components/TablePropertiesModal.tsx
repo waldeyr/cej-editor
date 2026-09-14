@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Check, Table, X } from 'lucide-react';
 import {
   TableCellPosition,
+  TablePropertyName,
   TableProperties,
   TableRowHeightRule,
   readTableProperties,
@@ -31,7 +32,7 @@ interface TablePropertiesModalProps {
   isOpen: boolean;
   html: string;
   position: TableCellPosition;
-  onApply: (properties: TableProperties) => void;
+  onApply: (properties: TableProperties, changedFields: ReadonlySet<TablePropertyName>) => void;
   onClose: () => void;
 }
 
@@ -50,18 +51,22 @@ export const TablePropertiesModal: React.FC<TablePropertiesModalProps> = ({
 }) => {
   const [tab, setTab] = useState<Tab>('table');
   const [properties, setProperties] = useState<TableProperties>(() => readTableProperties(html, position));
+  const [changedFields, setChangedFields] = useState<Set<TablePropertyName>>(new Set());
 
   useEffect(() => {
     if (isOpen) {
       setTab('table');
       setProperties(readTableProperties(html, position));
+      setChangedFields(new Set());
     }
   }, [html, isOpen, position.column, position.row]);
 
   if (!isOpen) return null;
 
-  const update = <K extends keyof TableProperties>(key: K, value: TableProperties[K]) =>
+  const update = <K extends TablePropertyName>(key: K, value: TableProperties[K]) => {
     setProperties((current) => ({ ...current, [key]: value }));
+    setChangedFields((current) => new Set(current).add(key));
+  };
 
   const numberInput = (
     id: string,
@@ -301,7 +306,7 @@ export const TablePropertiesModal: React.FC<TablePropertiesModalProps> = ({
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            onApply(properties);
+            onApply(properties, changedFields);
             onClose();
           }}
         >

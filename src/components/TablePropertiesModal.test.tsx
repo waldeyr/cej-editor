@@ -25,7 +25,8 @@ describe('TablePropertiesModal', () => {
     fireEvent.change(getByLabelText('Alinhamento'), { target: { value: 'center' } });
     fireEvent.click(getByRole('button', { name: 'Aplicar' }));
 
-    expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ preferredWidth: '15', alignment: 'center' }));
+    expect(onApply.mock.calls[0][0]).toEqual(expect.objectContaining({ preferredWidth: '15', alignment: 'center' }));
+    expect(onApply.mock.calls[0][1]).toEqual(new Set(['preferredWidth', 'alignment']));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 

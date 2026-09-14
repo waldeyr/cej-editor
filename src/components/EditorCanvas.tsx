@@ -55,6 +55,7 @@ import {
 import { inicioDoAnexo, numberLabelForTypeAt } from '../utils/blockTypes';
 import {
   TableCellPosition,
+  TablePropertyName,
   TableProperties,
   applyTableProperties,
   positionOfTableCell,
@@ -364,11 +365,14 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
     setTableProperties({ blockId: block.id, html: block.content, position });
   };
 
-  const applyCurrentTableProperties = (properties: TableProperties) => {
+  const applyCurrentTableProperties = (
+    properties: TableProperties,
+    changedFields: ReadonlySet<TablePropertyName>
+  ) => {
     if (!tableProperties) return;
     handleUpdateBlockContent(
       tableProperties.blockId,
-      applyTableProperties(tableProperties.html, properties, tableProperties.position)
+      applyTableProperties(tableProperties.html, properties, tableProperties.position, changedFields)
     );
   };
 
