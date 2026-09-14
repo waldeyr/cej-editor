@@ -8,7 +8,7 @@ import React, { useState, useEffect, useLayoutEffect, useMemo, useReducer, useRe
 import { Toolbar, TextCommand } from './components/Toolbar';
 import { BarraDeAbas } from './components/BarraDeAbas';
 import { SidebarTree } from './components/SidebarTree';
-import { EditorCanvas } from './components/EditorCanvas';
+import { EditorCanvas, type TextStyleHint } from './components/EditorCanvas';
 import { StatusBar } from './components/StatusBar';
 import { ConfirmModal } from './components/ConfirmModal';
 import { LinkModal } from './components/LinkModal';
@@ -376,6 +376,7 @@ export const App: React.FC = () => {
   const redo = useCallback(() => despachar({ tipo: 'refazer' }), []);
 
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(true);
+  const [hoveredTextStyle, setHoveredTextStyle] = useState<TextStyleHint | undefined>();
 
   const { tema, definirTema } = useTema();
 
@@ -383,6 +384,9 @@ export const App: React.FC = () => {
   const [fechamentoPendente, setFechamentoPendente] = useState<FechamentoPendente | null>(null);
   const { activeFormats, activeTargets, setActiveFormats, setActiveTargets } = useActiveSelection();
   const { notice, setNotice } = useStatusNotice();
+
+  // A dica pertence à folha aberta; ao trocar de aba, nenhuma tipografia da aba anterior fica no rodapé.
+  useEffect(() => setHoveredTextStyle(undefined), [estado.ativa]);
 
   const docRef = useRef(doc);
   docRef.current = doc;
@@ -2307,6 +2311,11 @@ export const App: React.FC = () => {
           onInsertAnchor={() => handleFormatInline('anchor')}
           onInsertLink={() => handleFormatInline('link')}
           onStrikethrough={() => handleFormatInline('strikethrough')}
+          onTextStyleChange={(next) =>
+            setHoveredTextStyle((previous) =>
+              previous?.family === next?.family && previous?.size === next?.size ? previous : next
+            )
+          }
         />
       </div>
 
@@ -2316,6 +2325,7 @@ export const App: React.FC = () => {
         blockCount={doc.blocks.length}
         issueCount={issueCount}
         position={position}
+        textStyleHint={hoveredTextStyle}
         dirty={needsSave}
         hasFile={hasSaveTarget}
         justSaved={justSaved}

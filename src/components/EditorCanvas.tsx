@@ -5,6 +5,7 @@ import {
   ArrowDown,
   CornerDownLeft,
   Link2,
+  Settings2,
   Strikethrough,
   Table as TableIcon,
 } from 'lucide-react';
@@ -21,6 +22,7 @@ import { Editable } from './Editable';
 import { NumberLabelEditable } from './NumberLabelEditable';
 import { CanvasContextMenu, CanvasMenuState } from './CanvasContextMenu';
 import { CanvasHint, CanvasHintState } from './CanvasHint';
+import { TablePropertiesModal } from './TablePropertiesModal';
 import {
   LINK_INK,
   LINK_INK_HOVER,
@@ -52,6 +54,12 @@ import {
 } from '../utils/richText';
 import { inicioDoAnexo, numberLabelForTypeAt } from '../utils/blockTypes';
 import {
+  TableCellPosition,
+  TableProperties,
+  applyTableProperties,
+  positionOfTableCell,
+} from '../utils/tableProperties';
+import {
   ASPAS_ABRE,
   ASPAS_FECHA,
   abreAspas,
@@ -61,6 +69,12 @@ import {
   estaEmCitacao,
   fechaAspas,
 } from '../utils/citacoes';
+
+/** A leitura tipográfica que acompanha o texto sob o ponteiro na barra de estado. */
+export interface TextStyleHint {
+  family: string;
+  size: string;
+}
 
 interface EditorCanvasProps {
   doc: LegislativeDocument;
@@ -84,6 +98,8 @@ interface EditorCanvasProps {
   onInsertLink: () => void;
   onOpenFileLink?: (href: string) => void;
   onStrikethrough: () => void;
+  /** A família e o corpo do texto sob o ponteiro, ou nada fora de um campo do ato. */
+  onTextStyleChange?: (style?: TextStyleHint) => void;
   /**
    * A área rolável, para que cada aba volte onde estava.
    *
@@ -107,11 +123,37 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
   onInsertLink,
   onOpenFileLink,
   onStrikethrough,
+  onTextStyleChange,
   rolagemRef,
 }) => {
   const [menu, setMenu] = useState<CanvasMenuState | null>(null);
   /** Remissão sob o ponteiro, cujo destino a etiqueta mostra. */
   const [hint, setHint] = useState<CanvasHintState | null>(null);
+  const [tableProperties, setTableProperties] = useState<{
+    blockId: string;
+    html: string;
+    position: TableCellPosition;
+  } | null>(null);
+
+  const describeTextStyle = (target: EventTarget | null): TextStyleHint | undefined => {
+    if (!(target instanceof HTMLElement)) return undefined;
+    if (!target.closest('[contenteditable="true"]')) return undefined;
+
+    const style = window.getComputedStyle(target);
+    const family = style.fontFamily.split(',')[0]?.trim().replace(/^["']|["']$/g, '');
+    const value = Number.parseFloat(style.fontSize);
+    if (!family || Number.isNaN(value)) return undefined;
+
+    const unit = style.fontSize.match(/[a-z]+$/i)?.[0]?.toLowerCase();
+    const sizeInPoints = unit === 'px' ? value * 0.75 : value;
+    const size = Number.isInteger(sizeInPoints) ? String(sizeInPoints) : sizeInPoints.toFixed(1);
+
+    return { family, size: `${size} ${unit === 'px' || !unit ? 'pt' : unit}` };
+  };
+
+  const reportTextStyle = (target: EventTarget | null) => {
+    onTextStyleChange?.(describeTextStyle(target));
+  };
 
   // As oito operações de tabela dividem uma única superfície neutra. Antes cada
   // uma tinha sua própria matiz (azul, ardósia, roxo, celeste, esmeralda,
@@ -204,6 +246,7 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
    * ele responde continua no menu do botão direito.
    */
   const handlePaperMouseOver = (event: React.MouseEvent) => {
+    reportTextStyle(event.target);
     const link = linkAt(event);
     const point = link ? null : anchorPointAt(event);
     const mark = link || point;
@@ -302,6 +345,31 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
       return b;
     });
     onUpdateDoc({ ...doc, blocks: updatedBlocks });
+  };
+
+  /* Mantém a seleção da célula como contexto para as abas Linha, Coluna e Célula. */
+  const openTableProperties = (block: LegislativeBlock) => {
+    const selectedNode = window.getSelection()?.anchorNode;
+    const selectedElement = selectedNode?.nodeType === Node.ELEMENT_NODE
+      ? (selectedNode as Element)
+      : selectedNode?.parentElement;
+    const cell = selectedElement?.closest('td, th') || null;
+    const table = cell?.closest('table') || null;
+    const editable = table?.closest<HTMLElement>(`[${EDITABLE_TARGET_ATTR}]`);
+    const belongsToBlock = editable?.getAttribute(EDITABLE_TARGET_ATTR) === blockTarget(block.id);
+    const position = table && cell && belongsToBlock
+      ? positionOfTableCell(table, cell) || { row: 0, column: 0 }
+      : { row: 0, column: 0 };
+
+    setTableProperties({ blockId: block.id, html: block.content, position });
+  };
+
+  const applyCurrentTableProperties = (properties: TableProperties) => {
+    if (!tableProperties) return;
+    handleUpdateBlockContent(
+      tableProperties.blockId,
+      applyTableProperties(tableProperties.html, properties, tableProperties.position)
+    );
   };
 
   /** Grava o rótulo que o redator editou diretamente na folha (invariante 3: continua fora do caput). */
@@ -859,8 +927,22 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
         {block.type === 'TABELA' ? (
           <div className="border border-black/10 rounded-lg p-3 bg-black/[0.02] shadow-sm">
             <div className="flex items-center justify-between mb-2 select-none border-b border-black/10 pb-2">
-              <div className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                <TableIcon size={15} className="text-black/50" /> Tabela
+              <div className="text-xs font-bold text-slate-700 flex items-center gap-1">
+                <button
+                  type="button"
+                  aria-label="Propriedades da tabela"
+                  title="Propriedades da tabela"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    openTableProperties(block);
+                  }}
+                  className="size-6 inline-flex items-center justify-center rounded hover:bg-black/10 text-[#23313f] transition-colors"
+                >
+                  <Settings2 size={14} aria-hidden="true" />
+                </button>
+                <TableIcon size={15} className="text-black/50" aria-hidden="true" />
+                <span>Tabela</span>
               </div>
               <div className="flex flex-wrap items-center gap-1 text-[11px]">
                 <button
@@ -1079,7 +1161,10 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
         onClick={handlePaperClick}
         onContextMenu={handlePaperContextMenu}
         onMouseOver={handlePaperMouseOver}
-        onMouseLeave={() => setHint(null)}
+        onMouseLeave={() => {
+          setHint(null);
+          onTextStyleChange?.(undefined);
+        }}
         style={
           {
             '--cej-link': LINK_INK,
@@ -1340,6 +1425,14 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
 
       {/* O que a marca sob o ponteiro é, que a folha por si só não diz. */}
       {hint && <CanvasHint hint={hint} />}
+
+      <TablePropertiesModal
+        isOpen={tableProperties !== null}
+        html={tableProperties?.html || ''}
+        position={tableProperties?.position || { row: 0, column: 0 }}
+        onApply={applyCurrentTableProperties}
+        onClose={() => setTableProperties(null)}
+      />
     </main>
   );
 };

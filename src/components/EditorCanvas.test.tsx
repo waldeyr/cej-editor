@@ -217,6 +217,37 @@ describe('EditorCanvas — melhorias de assinaturas, tachados e links', () => {
   });
 });
 
+describe('EditorCanvas — dica tipográfica no rodapé', () => {
+  it('informa a família e o corpo efetivos ao passar sobre texto editável', () => {
+    const onTextStyleChange = vi.fn();
+    const doc = baseDoc({
+      blocks: [
+        {
+          id: 'art-estilo',
+          type: 'ARTIGO',
+          numberLabel: 'Art. 1º',
+          content: '<span style="font-family: Georgia; font-size: 12pt">Texto destacado.</span>',
+          rawText: 'Texto destacado.',
+        },
+      ],
+    });
+    const { container } = renderCanvas(doc, { onTextStyleChange });
+
+    fireEvent.mouseOver(container.querySelector('#block-art-estilo span[style]') as HTMLElement);
+
+    expect(onTextStyleChange).toHaveBeenLastCalledWith({ family: 'Georgia', size: '12 pt' });
+  });
+
+  it('limpa a dica quando o ponteiro sai da folha', () => {
+    const onTextStyleChange = vi.fn();
+    const { container } = renderCanvas(baseDoc(), { onTextStyleChange });
+
+    fireEvent.mouseLeave(container.querySelector('.folha') as HTMLElement);
+
+    expect(onTextStyleChange).toHaveBeenLastCalledWith(undefined);
+  });
+});
+
 describe('EditorCanvas — edição do rótulo do dispositivo', () => {
   /*
    * O rótulo editado à mão muda o endereço do dispositivo, e o endereço
@@ -257,4 +288,3 @@ describe('EditorCanvas — edição do rótulo do dispositivo', () => {
     expect(proximo.blocks[0].linkName).toBeUndefined();
   });
 });
-

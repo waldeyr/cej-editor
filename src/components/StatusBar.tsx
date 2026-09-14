@@ -1,11 +1,14 @@
 import React from 'react';
 import { rotuloDaVersao } from '../utils/versao';
+import type { TextStyleHint } from './EditorCanvas';
 
 interface StatusBarProps {
   declaredEncoding?: string;
   blockCount: number;
   issueCount: { errors: number; warnings: number };
   position?: string;
+  /** Tipografia efetiva do texto sob o ponteiro na folha. */
+  textStyleHint?: TextStyleHint;
   dirty: boolean;
   hasFile: boolean;
   justSaved: boolean;
@@ -34,6 +37,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
   blockCount,
   issueCount,
   position,
+  textStyleHint,
   dirty,
   hasFile,
   justSaved,
@@ -96,6 +100,16 @@ export const StatusBar: React.FC<StatusBarProps> = ({
       <span className="font-dado text-dado text-texto-fraco hidden sm:inline shrink-0">
         {blockCount} {blockCount === 1 ? 'bloco' : 'blocos'}
       </span>
+
+      {/* A leitura só aparece ao inspecionar um trecho da folha; não altera o documento. */}
+      {textStyleHint && (
+        <span
+          className="font-dado text-dado text-texto-fraco hidden sm:inline shrink-0"
+          title={`Fonte do texto apontado: ${textStyleHint.family}, ${textStyleHint.size}`}
+        >
+          Fonte: {textStyleHint.family}, {textStyleHint.size}
+        </span>
+      )}
 
       <span className="hidden sm:inline">
         <Separator />
