@@ -141,3 +141,53 @@ export function preencherCitacoes(blocks: readonly LegislativeBlock[]): Legislat
 
   return saida;
 }
+
+/**
+ * Tira dispositivos do ato e refaz as aspas das citações que eles partiam.
+ *
+ * Apagar a abertura de uma citação deixaria o seu meio sem par — e a folha
+ * recuaria o inciso seguinte como texto citado sem aspas de abertura. Por isso
+ * as posições são refeitas pelos sobreviventes: quem fica com o primeiro lugar
+ * passa a abrir, quem fica com o último passa a fechar, e uma citação que
+ * sobrou com um só dispositivo volta a ser `unica`. Uma citação que não perdeu
+ * ninguém vem de volta com os mesmos objetos (invariante 7).
+ */
+export function citacoesSemOsRemovidos(
+  blocks: readonly LegislativeBlock[],
+  removidos: ReadonlySet<string>
+): LegislativeBlock[] {
+  const explicitos = preencherCitacoes(blocks);
+
+  /*
+   * Um grupo é um trecho de citação: começa no `abre` (ou no `unica`) e fecha no
+   * `fecha` (ou no próprio `unica`). Dois grupos encostados não se fundem.
+   */
+  const grupos: number[][] = [];
+  let aberto: number[] | null = null;
+  explicitos.forEach((bloco, indice) => {
+    const posicao = citacaoDe(bloco);
+    if (posicao === undefined) {
+      aberto = null;
+      return;
+    }
+    if (aberto === null || posicao === 'abre' || posicao === 'unica') {
+      aberto = [];
+      grupos.push(aberto);
+    }
+    aberto.push(indice);
+    if (posicao === 'fecha' || posicao === 'unica') aberto = null;
+  });
+
+  const saida = [...explicitos];
+  grupos.forEach((grupo) => {
+    const sobreviventes = grupo.filter((indice) => !removidos.has(explicitos[indice].id));
+    if (sobreviventes.length === grupo.length) return;
+
+    const posicoes = posicoesDaCitacao(sobreviventes.length);
+    sobreviventes.forEach((indice, ordem) => {
+      saida[indice] = comPosicao(explicitos[indice], posicoes[ordem]);
+    });
+  });
+
+  return saida.filter((bloco) => !removidos.has(bloco.id));
+}

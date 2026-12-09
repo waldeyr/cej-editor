@@ -1,10 +1,19 @@
 import React from 'react';
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, fireEvent, cleanup } from '@testing-library/react';
 import { EditorCanvas } from './EditorCanvas';
 import { LegislativeDocument } from '../types/legislative';
 
 afterEach(cleanup);
+
+/*
+ * O jsdom não traz `CSS.escape`, e a folha o usa para achar o campo que recebe o
+ * cursor depois de um Del ou Backspace. O navegador traz; aqui basta uma versão
+ * que devolva o endereço inalterado, já que os endereços não têm aspas.
+ */
+if (typeof CSS === 'undefined' || typeof CSS.escape !== 'function') {
+  Object.assign(globalThis, { CSS: { escape: (valor: string) => valor } });
+}
 
 /**
  * Documento mínimo, com só os campos obrigatórios da interface. Cada teste
@@ -286,5 +295,160 @@ describe('EditorCanvas — edição do rótulo do dispositivo', () => {
     const [proximo] = onUpdateStructure.mock.calls[0];
     expect(proximo.blocks[0].numberLabel).toBe('Art. 2º');
     expect(proximo.blocks[0].linkName).toBeUndefined();
+  });
+});
+
+/*
+ * Apagar com Delete e Backspace. O teclado é o que se testa aqui: o navegador
+ * edita o campo com o foco, e a folha decide o que sai do ato quando a seleção
+ * ou a linha pedem isso. Cada caso diz uma regra do redator, não um método.
+ */
+describe('EditorCanvas — apagar com Delete e Backspace', () => {
+  const ato = () =>
+    baseDoc({
+      blocks: [
+        { id: 'art1', type: 'ARTIGO', numberLabel: 'Art. 1º', content: 'Fica instituído.', rawText: 'Fica instituído.' },
+        { id: 'inc', type: 'INCISO', numberLabel: 'I -', content: 'Primeiro inciso.', rawText: 'Primeiro inciso.' },
+        { id: 'art2', type: 'ARTIGO', numberLabel: 'Art. 2º', content: '', rawText: '' },
+        { id: 'art3', type: 'ARTIGO', numberLabel: 'Art. 3º', content: 'Terceiro.', rawText: 'Terceiro.' },
+      ],
+    });
+
+  const campoDe = (container: HTMLElement, id: string) =>
+    container.querySelector<HTMLElement>(`[data-cej-target="block:${id}"]`)!;
+
+  /** Primeiro nó de texto dentro do campo — onde o arrastar do mouse costuma ancorar. */
+  const textoDe = (campo: HTMLElement): Text => {
+    const walker = document.createTreeWalker(campo, NodeFilter.SHOW_TEXT);
+    walker.nextNode();
+    return walker.currentNode as Text;
+  };
+
+  const selecionar = (inicio: Node, inicioOffset: number, fim: Node, fimOffset: number) => {
+    const range = document.createRange();
+    range.setStart(inicio, inicioOffset);
+    range.setEnd(fim, fimOffset);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+  };
+
+  const recolherNo = (campo: HTMLElement) => {
+    const range = document.createRange();
+    range.selectNodeContents(campo);
+    range.collapse(true);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+  };
+
+  const idsDo = (doc: LegislativeDocument) => doc.blocks.map((bloco) => bloco.id);
+
+  beforeEach(() => {
+    window.getSelection()?.removeAllRanges();
+  });
+
+  it('Backspace numa linha vazia tira o dispositivo do ato', () => {
+    const onUpdateStructure = vi.fn();
+    const { container } = renderCanvas(ato(), { onUpdateStructure });
+    const campo = campoDe(container, 'art2');
+    recolherNo(campo);
+
+    fireEvent.keyDown(campo, { key: 'Backspace' });
+
+    expect(onUpdateStructure).toHaveBeenCalledTimes(1);
+    expect(idsDo(onUpdateStructure.mock.calls[0][0])).toEqual(['art1', 'inc', 'art3']);
+  });
+
+  it('Del numa linha vazia também a tira do ato', () => {
+    const onUpdateStructure = vi.fn();
+    const { container } = renderCanvas(ato(), { onUpdateStructure });
+    const campo = campoDe(container, 'art2');
+    recolherNo(campo);
+
+    fireEvent.keyDown(campo, { key: 'Delete' });
+
+    expect(idsDo(onUpdateStructure.mock.calls[0][0])).toEqual(['art1', 'inc', 'art3']);
+  });
+
+  it('Backspace numa linha com texto é do navegador: nada sai do ato', () => {
+    const onUpdateStructure = vi.fn();
+    const onUpdateDoc = vi.fn();
+    const { container } = renderCanvas(ato(), { onUpdateStructure, onUpdateDoc });
+    const campo = campoDe(container, 'art1');
+    recolherNo(campo);
+
+    const naoCancelado = fireEvent.keyDown(campo, { key: 'Backspace' });
+
+    expect(naoCancelado).toBe(true);
+    expect(onUpdateStructure).not.toHaveBeenCalled();
+    expect(onUpdateDoc).not.toHaveBeenCalled();
+  });
+
+  it('Backspace na caixa de numeração do rótulo não apaga o dispositivo', () => {
+    const onUpdateStructure = vi.fn();
+    const { container } = renderCanvas(ato(), { onUpdateStructure });
+    fireEvent.click(container.querySelector<HTMLElement>('#block-art2 span[title="Clique para editar a numeração"]')!);
+    const caixa = container.querySelector<HTMLInputElement>('input[aria-label="Numeração do dispositivo"]')!;
+
+    fireEvent.keyDown(caixa, { key: 'Backspace' });
+
+    expect(onUpdateStructure).not.toHaveBeenCalled();
+  });
+
+  it('uma seleção que atravessa dispositivos apaga o trecho e as linhas que ele consumiu', () => {
+    const onUpdateStructure = vi.fn();
+    const { container } = renderCanvas(ato(), { onUpdateStructure });
+    selecionar(textoDe(campoDe(container, 'art1')), 5, textoDe(campoDe(container, 'art3')), 3);
+
+    fireEvent.keyDown(campoDe(container, 'art1'), { key: 'Delete' });
+
+    expect(onUpdateStructure).toHaveBeenCalledTimes(1);
+    const proximo: LegislativeDocument = onUpdateStructure.mock.calls[0][0];
+    // "inc" foi apagado por inteiro e o vazio "art2" ficou entre as pontas: os dois saem.
+    expect(idsDo(proximo)).toEqual(['art1', 'art3']);
+    expect(proximo.blocks[0].content).toBe('Fica ');
+    expect(proximo.blocks[1].content).toBe('ceiro.');
+  });
+
+  it('um trecho que cobre um dispositivo inteiro deixa a linha vazia, sem tirá-la do ato', () => {
+    const onUpdateStructure = vi.fn();
+    const onUpdateDoc = vi.fn();
+    const { container } = renderCanvas(ato(), { onUpdateStructure, onUpdateDoc });
+    const campo = campoDe(container, 'art1');
+    selecionar(textoDe(campo), 0, textoDe(campo), textoDe(campo).length);
+
+    fireEvent.keyDown(campo, { key: 'Backspace' });
+
+    expect(onUpdateStructure).not.toHaveBeenCalled();
+    expect(onUpdateDoc).toHaveBeenCalledTimes(1);
+    const proximo: LegislativeDocument = onUpdateDoc.mock.calls[0][0];
+    expect(proximo.blocks.find((bloco) => bloco.id === 'art1')?.content).toBe('');
+  });
+
+  it('o triplo clique que sai do campo esvazia a linha, e ela continua no ato', () => {
+    const onUpdateStructure = vi.fn();
+    const onUpdateDoc = vi.fn();
+    const { container } = renderCanvas(ato(), { onUpdateStructure, onUpdateDoc });
+    const campo = campoDe(container, 'art1');
+    selecionar(textoDe(campo), 0, campoDe(container, 'inc'), 0);
+
+    fireEvent.keyDown(campo, { key: 'Delete' });
+
+    expect(onUpdateStructure).not.toHaveBeenCalled();
+    const proximo: LegislativeDocument = onUpdateDoc.mock.calls[0][0];
+    expect(proximo.blocks.find((bloco) => bloco.id === 'art1')?.content).toBe('');
+    expect(proximo.blocks.find((bloco) => bloco.id === 'inc')?.content).toBe('Primeiro inciso.');
+  });
+
+  it('a lixeira da barra do dispositivo o tira do ato, com o texto que ele tiver', () => {
+    const onUpdateStructure = vi.fn();
+    const { container } = renderCanvas(ato(), { onUpdateStructure });
+
+    fireEvent.click(
+      container.querySelector<HTMLElement>('#block-inc button[title="Excluir este dispositivo do ato (Ctrl+Z desfaz)"]')!
+    );
+
+    expect(idsDo(onUpdateStructure.mock.calls[0][0])).toEqual(['art1', 'art2', 'art3']);
   });
 });

@@ -1,7 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { BlockType, LegislativeBlock, PosicaoNaCitacao } from '../types/legislative';
 import { applyBlockType, renumberBlocks } from './blockTypes';
-import { citacaoAbaixoDe, dividirCitacao, estaEmCitacao, preencherCitacoes } from './citacoes';
+import {
+  citacaoAbaixoDe,
+  citacoesSemOsRemovidos,
+  dividirCitacao,
+  estaEmCitacao,
+  preencherCitacoes,
+} from './citacoes';
 import { ancorarDispositivos } from './anchors';
 
 const block = (
@@ -190,5 +196,72 @@ describe('editar dentro da citação', () => {
     // que aquilo é citação, e ele responde por uma citação de um dispositivo só.
     expect(estaEmCitacao(block('c', 'ALTERACAO'))).toBe(true);
     expect(estaEmCitacao(block('a', 'ARTIGO'))).toBe(false);
+  });
+});
+
+describe('apagar dispositivos de dentro de uma citação', () => {
+  it('apagar quem abre a citação passa a abertura para o próximo dispositivo citado', () => {
+    const ato = [block('art', 'ARTIGO', 'abre'), block('inc', 'INCISO', 'meio'), block('ali', 'ALINEA', 'fecha')];
+
+    const restante = citacoesSemOsRemovidos(ato, new Set(['art']));
+
+    expect(restante.map((bloco) => [bloco.id, bloco.citacao])).toEqual([
+      ['inc', 'abre'],
+      ['ali', 'fecha'],
+    ]);
+  });
+
+  it('apagar quem fecha a citação passa o fechamento para o dispositivo anterior', () => {
+    const ato = [block('art', 'ARTIGO', 'abre'), block('inc', 'INCISO', 'meio'), block('ali', 'ALINEA', 'fecha')];
+
+    const restante = citacoesSemOsRemovidos(ato, new Set(['ali']));
+
+    expect(restante.map((bloco) => [bloco.id, bloco.citacao])).toEqual([
+      ['art', 'abre'],
+      ['inc', 'fecha'],
+    ]);
+  });
+
+  it('uma citação que sobra com um dispositivo só volta a ser de um dispositivo só', () => {
+    const ato = [block('art', 'ARTIGO', 'abre'), block('inc', 'INCISO', 'meio'), block('ali', 'ALINEA', 'fecha')];
+
+    const restante = citacoesSemOsRemovidos(ato, new Set(['inc', 'ali']));
+
+    expect(restante.map((bloco) => [bloco.id, bloco.citacao])).toEqual([['art', 'unica']]);
+  });
+
+  it('apagar todos os citados tira a citação inteira, sem aspas soltas', () => {
+    const ato = [block('art', 'ARTIGO', 'abre'), block('inc', 'INCISO', 'fecha'), block('fim', 'TEXTO_LIVRE')];
+
+    const restante = citacoesSemOsRemovidos(ato, new Set(['art', 'inc']));
+
+    expect(restante.map((bloco) => bloco.id)).toEqual(['fim']);
+  });
+
+  it('duas citações encostadas continuam duas: apagar o fecho de uma não funde a outra', () => {
+    const ato = [
+      block('a', 'ARTIGO', 'abre'),
+      block('b', 'INCISO', 'fecha'),
+      block('c', 'ARTIGO', 'abre'),
+      block('d', 'INCISO', 'fecha'),
+    ];
+
+    const restante = citacoesSemOsRemovidos(ato, new Set(['b']));
+
+    expect(restante.map((bloco) => [bloco.id, bloco.citacao])).toEqual([
+      ['a', 'unica'],
+      ['c', 'abre'],
+      ['d', 'fecha'],
+    ]);
+  });
+
+  it('uma citação que não perde ninguém volta com os mesmos objetos', () => {
+    const fora = block('fora', 'ARTIGO');
+    const cita = block('cita', 'ARTIGO', 'unica');
+    const ato = [fora, cita, block('outro', 'ARTIGO')];
+
+    const restante = citacoesSemOsRemovidos(ato, new Set(['outro']));
+
+    expect(restante[1]).toBe(cita);
   });
 });

@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Trash2,
   ArrowUp,
@@ -43,6 +43,10 @@ import {
   resolvedAlignForTarget,
 } from '../utils/docTargets';
 import {
+  EditableSegment,
+  campoSemTexto,
+  camposVaziosEntre,
+  coversWholeField,
   cutContentAfterCaret,
   deleteSegments,
   focusEditableTarget,
@@ -51,7 +55,9 @@ import {
   removeAnchorPoint,
   removeLink,
   replaceSegmentsWithText,
+  selecaoEstaNoCampo,
 } from '../utils/richText';
+import { destinoDoCursor, removerDispositivos } from '../utils/remocao';
 import { inicioDoAnexo, numberLabelForTypeAt } from '../utils/blockTypes';
 import {
   TableCellPosition,
@@ -440,12 +446,12 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
     if (event.key !== 'Enter' || event.shiftKey) return;
     event.preventDefault();
 
-    // Com um trecho longo selecionado, Enter apaga a seleção inteira antes de
-    // qualquer outra coisa — do contrário só o campo com o foco seria afetado.
+    // Com um trecho que não cabe no campo selecionado, Enter apaga a seleção
+    // inteira antes de qualquer outra coisa — do contrário só o campo com o foco
+    // seria afetado.
     const spanning = getEditableSegments();
-    if (spanning.length > 1) {
-      deleteSegments(spanning);
-      onUpdateDoc(applySegmentEdits(spanning));
+    if (spanning.length > 1 || (spanning.length === 1 && !selecaoEstaNoCampo(spanning))) {
+      alterarSelecao(spanning);
       return;
     }
 
@@ -498,59 +504,168 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
     focusEditableTarget(blockTarget(newBlock.id));
   };
 
-  /**
-   * Recolhe o resultado de uma edição feita direto no DOM e o devolve ao
-   * documento. Dispositivos que ficaram inteiramente vazios saem da lista —
-   * apagar um trecho longo deve apagar também os dispositivos que ele consumiu
-   * por inteiro, não deixar cascas vazias no corpo do ato.
-   */
-  const applySegmentEdits = (segments: ReturnType<typeof getEditableSegments>) => {
-    const touched = readSegments(segments);
-    let next = doc;
-    touched.forEach(({ target, html }) => {
-      next = applyHtmlToTarget(next, target, html);
-    });
-
-    const emptiedIds = new Set(
-      touched
-        .filter(({ target, html }) => target.startsWith('block:') && isEmptyHtml(html))
-        .map(({ target }) => target.slice('block:'.length))
-    );
-
-    if (emptiedIds.size > 0) {
-      next = { ...next, blocks: next.blocks.filter((block) => !emptiedIds.has(block.id)) };
-    }
-
-    return next;
+  /** Põe o cursor num campo e, se for dispositivo, o marca como o atual na lista. */
+  const cursorPara = (target: string, onde: 'inicio' | 'fim') => {
+    if (target.startsWith('block:')) onSelectBlock(target.slice('block:'.length));
+    focusEditableTarget(target, onde);
   };
 
   /**
-   * Apagar ou substituir uma seleção que atravessa dispositivos.
-   *
-   * O navegador só edita dentro do campo com o foco, de modo que Delete sobre
-   * um trecho longo deixava o resto intacto. Aqui a seleção é recortada por
-   * campo e cada trecho é tratado, com o resultado voltando ao documento de
-   * uma vez só — inclusive quando o usuário simplesmente digita por cima.
+   * Tira dispositivos inteiros do ato e leva o cursor ao vizinho mais próximo.
+   * `preferencia` diz o lado: Backspace sobe (cai no fim do anterior), Del desce.
    */
-  const handleCanvasKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
+  const excluirDispositivos = (ids: ReadonlySet<string>, preferencia: 'antes' | 'depois') => {
+    const destino = destinoDoCursor(doc.blocks, ids, preferencia);
+    onUpdateStructure(removerDispositivos(doc, ids));
+    if (destino) cursorPara(blockTarget(destino.id), destino.onde);
+  };
+
+  /**
+   * Apaga — ou substitui por `digitado` — uma seleção que atravessa campos, e
+   * devolve ao documento de uma vez só o que ela fez.
+   *
+   * O navegador só edita dentro do campo com o foco, de modo que a seleção é
+   * recortada por campo e cada trecho é tratado aqui. O dispositivo que a
+   * seleção esvaziou por inteiro sai da lista — apagar um trecho longo apaga as
+   * linhas que ele consumiu, sem deixar cascas no corpo do ato. Vazio entre as
+   * pontas também sai; vazio que a seleção só encostou fica, porque o redator
+   * não o selecionou.
+   *
+   * Seleção que cabe num campo só não passa por aqui: quem apaga é o navegador,
+   * e a linha fica vazia para o redator decidir se a quer.
+   */
+  const alterarSelecao = (segments: EditableSegment[], digitado?: string) => {
+    const vazios = camposVaziosEntre(segments);
+
+    if (digitado === undefined) {
+      deleteSegments(segments);
+    } else {
+      replaceSegmentsWithText(segments, digitado);
+    }
+
+    let proximo = doc;
+    readSegments(segments).forEach(({ target, html }) => {
+      proximo = applyHtmlToTarget(proximo, target, html);
+    });
+
+    const removidos = new Set<string>();
+    if (segments.length > 1) {
+      segments
+        .filter(({ target, element }) => target.startsWith('block:') && campoSemTexto(element))
+        .forEach(({ target }) => removidos.add(target.slice('block:'.length)));
+      vazios.forEach((target) => removidos.add(target.slice('block:'.length)));
+    }
+
+    const primeiro = segments[0].target;
+    if (removidos.size === 0) {
+      onUpdateDoc(proximo);
+      cursorPara(primeiro, 'fim');
+      return;
+    }
+
+    onUpdateStructure(removerDispositivos(proximo, removidos));
+
+    /*
+     * O cursor fica na junção: no fim do que sobrou do primeiro campo, ou — se
+     * ele também saiu — no começo do que sobrou do outro lado do trecho apagado.
+     */
+    const primeiroSobreviveu =
+      !primeiro.startsWith('block:') || proximo.blocks.some((bloco) => blockTarget(bloco.id) === primeiro);
+    if (primeiroSobreviveu) {
+      cursorPara(primeiro, 'fim');
+      return;
+    }
+
+    const destino = destinoDoCursor(doc.blocks, removidos, 'depois');
+    if (destino) cursorPara(blockTarget(destino.id), destino.onde);
+  };
+
+  /**
+   * Delete ou Backspace sobre um dispositivo vazio o tiram do ato: apagar a
+   * linha é selecioná-la e teclar, como no Word. O cursor precisa estar no
+   * campo, e não na caixa de numeração do rótulo — ela é um `<input>` fora do
+   * campo editável, e apagar nela é apagar o número, não o dispositivo.
+   */
+  const apagarLinhaVazia = (event: KeyboardEvent) => {
+    const campo = (event.target as Element).closest?.<HTMLElement>(EDITABLE_SELECTOR);
+    const target = campo?.getAttribute(EDITABLE_TARGET_ATTR);
+    if (!campo || !target?.startsWith('block:') || !campoSemTexto(campo)) return;
+
+    event.preventDefault();
+    excluirDispositivos(
+      new Set([target.slice('block:'.length)]),
+      event.key === 'Backspace' ? 'antes' : 'depois'
+    );
+  };
+
+  /**
+   * Delete, Backspace e digitação sobre uma seleção que o navegador não saberia
+   * resolver sozinho: a que atravessa campos, a que sai do campo em que começou
+   * (um triplo clique, por exemplo) e a que cobre por inteiro um dispositivo.
+   *
+   * O navegador só edita dentro do campo com o foco, de modo que um Delete sobre
+   * um trecho longo deixava o resto intacto. Aqui a seleção é recortada por
+   * campo e tratada, e o resultado volta ao documento de uma vez só — uma
+   * entrada de desfazer para o gesto inteiro.
+   */
+  const handleCanvasKeyDown = (event: KeyboardEvent) => {
+    if (event.isComposing) return;
+
     const isDeletion = event.key === 'Delete' || event.key === 'Backspace';
     const isTypedCharacter =
       event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey;
     if (!isDeletion && !isTypedCharacter) return;
 
-    const segments = getEditableSegments();
-    if (segments.length < 2) return;
-
-    event.preventDefault();
-
-    if (isDeletion) {
-      deleteSegments(segments);
-    } else {
-      replaceSegmentsWithText(segments, event.key);
+    const selection = window.getSelection();
+    if (!selection || selection.isCollapsed) {
+      const semModificador = !event.ctrlKey && !event.metaKey && !event.altKey;
+      if (isDeletion && semModificador) apagarLinhaVazia(event);
+      return;
     }
 
-    onUpdateDoc(applySegmentEdits(segments));
+    const segments = getEditableSegments();
+    if (segments.length === 0) return;
+
+    const [unico] = segments;
+    const saiDoCampo = segments.length === 1 && !selecaoEstaNoCampo(segments);
+    /*
+     * Um campo de dispositivo coberto por inteiro vira uma linha vazia de
+     * verdade. Deixado ao navegador, sobra um `<br>` que apaga a frase de espera
+     * e faz o campo parecer preenchido ao resto do programa. A tabela fica com o
+     * navegador: ela tem regras próprias (ver `deleteSegments`).
+     */
+    const campoInteiro =
+      segments.length === 1 &&
+      isDeletion &&
+      unico.target.startsWith('block:') &&
+      !unico.element.querySelector('table') &&
+      coversWholeField(unico);
+
+    if (segments.length < 2 && !saiDoCampo && !campoInteiro) return;
+
+    event.preventDefault();
+    alterarSelecao(segments, isDeletion ? undefined : event.key);
   };
+
+  /*
+   * A seleção que começa fora de um campo — na margem da folha ou no rótulo de
+   * um dispositivo — atravessa os campos, mas deixa o foco no corpo da página:
+   * o teclado então não passa pela folha, e o Delete nunca chegaria ao tratador
+   * acima. Por isso o foco no corpo é ouvido aqui, na janela. Com o foco num
+   * campo, a folha cuida do gesto e este ouvinte não age, para que nada seja
+   * tratado duas vezes.
+   */
+  const tratarTeclaRef = useRef(handleCanvasKeyDown);
+  useEffect(() => {
+    tratarTeclaRef.current = handleCanvasKeyDown;
+  });
+  useEffect(() => {
+    const quandoFocoNoCorpo = (event: KeyboardEvent) => {
+      if (event.target === document.body) tratarTeclaRef.current(event);
+    };
+    window.addEventListener('keydown', quandoFocoNoCorpo);
+    return () => window.removeEventListener('keydown', quandoFocoNoCorpo);
+  }, []);
 
   const modifyTableStructure = (
     html: string,
@@ -918,6 +1033,23 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
           >
             <ArrowDown size={13} />
           </button>
+          {/*
+            Tira o dispositivo inteiro, com o texto que tiver. O teclado faz o
+            mesmo com a linha vazia; este botão existe para quem não sabe disso —
+            comando à vista (usabilidade-normativa, 10). Ctrl+Z o devolve.
+          */}
+          <button
+            type="button"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={(event) => {
+              event.stopPropagation();
+              excluirDispositivos(new Set([block.id]), 'antes');
+            }}
+            className="p-1 rounded text-texto-fraco hover:bg-falha-suave hover:text-falha transition-colors"
+            title="Excluir este dispositivo do ato (Ctrl+Z desfaz)"
+          >
+            <Trash2 size={13} />
+          </button>
           <button
             onClick={(e) => handleAddBlockBelow(index, 'TEXTO_LIVRE', e)}
             className="p-1 rounded text-texto hover:bg-sup-3 transition-colors flex items-center gap-0.5"
@@ -1135,7 +1267,7 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
     <main
       ref={rolagemRef}
       className="flex-1 h-full bg-sup-fundo overflow-y-auto p-2 sm:p-4 lg:p-6 flex items-start selection:bg-[#b7d3f5] selection:text-black"
-      onKeyDown={handleCanvasKeyDown}
+      onKeyDown={(event) => handleCanvasKeyDown(event.nativeEvent)}
       /*
         A etiqueta é posicionada em coordenadas de janela, medidas no instante em
         que o ponteiro entrou na marca. Rolar a folha move a marca e deixa a

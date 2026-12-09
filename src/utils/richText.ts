@@ -76,7 +76,7 @@ function clipRangeToElement(range: Range, element: HTMLElement): Range | null {
  * desenha, e é por isso que a busca espera o quadro seguinte: procurar agora
  * não acharia nada.
  */
-export function focusEditableTarget(target: string): void {
+export function focusEditableTarget(target: string, onde: 'inicio' | 'fim' = 'inicio'): void {
   requestAnimationFrame(() => {
     const element = document.querySelector<HTMLElement>(
       `[${EDITABLE_TARGET_ATTR}="${CSS.escape(target)}"]`
@@ -86,7 +86,7 @@ export function focusEditableTarget(target: string): void {
     element.focus();
     const range = document.createRange();
     range.selectNodeContents(element);
-    range.collapse(true);
+    range.collapse(onde === 'inicio');
     const selection = window.getSelection();
     selection?.removeAllRanges();
     selection?.addRange(range);
@@ -117,6 +117,63 @@ export function getEditableSegments(root: ParentNode = document): EditableSegmen
 /** HTML corrente de cada campo tocado, pronto para voltar ao documento. */
 export function readSegments(segments: EditableSegment[]): { target: string; html: string }[] {
   return segments.map(({ target, element }) => ({ target, html: element.innerHTML }));
+}
+
+/**
+ * A seleção está inteira dentro de um único campo — começa e termina nele.
+ * É o caso em que o navegador edita sozinho e a folha não precisa intervir.
+ */
+export function selecaoEstaNoCampo(segments: EditableSegment[]): boolean {
+  const selection = window.getSelection();
+  if (!selection || selection.rangeCount === 0 || segments.length !== 1) return false;
+
+  const { element } = segments[0];
+  const range = selection.getRangeAt(0);
+  return element.contains(range.startContainer) && element.contains(range.endContainer);
+}
+
+/**
+ * O campo não tem texto nem imagem nem tabela.
+ *
+ * `<br>` não conta como conteúdo: é o que o navegador deixa num campo que
+ * acabou de ser apagado, e um campo assim está vazio para o redator, mesmo que
+ * `isEmptyHtml` o veja como preenchido.
+ */
+export function campoSemTexto(element: HTMLElement): boolean {
+  if (element.querySelector('img, table')) return false;
+  return normalizeVisibleText(element.textContent || '') === '';
+}
+
+/**
+ * Campos de dispositivo vazios que ficam **entre** o primeiro e o último campo
+ * da seleção. Eles não entram em `getEditableSegments` (não têm trecho a
+ * recortar), e por isso a seleção que os atravessa os deixaria para trás — uma
+ * linha vazia no meio de um trecho apagado é parte do trecho.
+ *
+ * Só os que estão de fato entre as pontas: o campo vazio logo depois do fim da
+ * seleção (o que um triplo clique costuma alcançar) é outra linha, e fica.
+ */
+export function camposVaziosEntre(segments: EditableSegment[]): string[] {
+  if (segments.length < 2) return [];
+
+  const primeiro = segments[0].element;
+  const ultimo = segments[segments.length - 1].element;
+  const vazios: string[] = [];
+
+  document.querySelectorAll<HTMLElement>(EDITABLE_SELECTOR).forEach((element) => {
+    const target = element.getAttribute(EDITABLE_TARGET_ATTR);
+    if (!target?.startsWith('block:') || !campoSemTexto(element)) return;
+
+    const depoisDoPrimeiro = Boolean(
+      primeiro.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING
+    );
+    const antesDoUltimo = Boolean(
+      ultimo.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_PRECEDING
+    );
+    if (depoisDoPrimeiro && antesDoUltimo) vazios.push(target);
+  });
+
+  return vazios;
 }
 
 /**
@@ -247,7 +304,7 @@ function normalizeVisibleText(value: string): string {
   return value.replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
-function coversWholeField(segment: EditableSegment): boolean {
+export function coversWholeField(segment: EditableSegment): boolean {
   const selectedText = normalizeVisibleText(segment.range.toString());
   const fieldText = normalizeVisibleText(segment.element.textContent || '');
 
@@ -505,9 +562,36 @@ export function applyTextTransform(
   reselect(tocados[0], tocados[tocados.length - 1]);
 }
 
-/** Apaga o conteúdo selecionado em todos os campos tocados. */
+/**
+ * A seleção engloba o elemento `<table>` de fronteira a fronteira.
+ *
+ * Não basta cobrir o texto das células: uma seleção que começa numa célula e
+ * vai até o fim da tabela cobre todo o texto dela e, no entanto, deixa a
+ * `<table>` partida — o `deleteContents` sobra uma casca de `<td>` vazio.
+ */
+function contemTabelaInteira(range: Range, tabela: Element): boolean {
+  const probe = document.createRange();
+  probe.selectNode(tabela);
+  return (
+    range.compareBoundaryPoints(Range.START_TO_START, probe) <= 0 &&
+    range.compareBoundaryPoints(Range.END_TO_END, probe) >= 0
+  );
+}
+
+/**
+ * Apaga o conteúdo selecionado em todos os campos tocados.
+ *
+ * Uma tabela só é apagada quando a seleção a engloba por inteiro. Um trecho
+ * dela cortado por `deleteContents` deixa `<tr>` sem células e `<table>`
+ * partida, e o arquivo salvo sairia com HTML que nenhum leitor do Planalto
+ * aceita. A tabela parcial fica como está; o que o redator selecionou fora
+ * dela, sai.
+ */
 export function deleteSegments(segments: EditableSegment[]): void {
   [...segments].reverse().forEach(({ range, element }) => {
+    const tabela = element.querySelector('table');
+    if (tabela && !contemTabelaInteira(range, tabela)) return;
+
     range.deleteContents();
     removeEmptyInlineElements(element);
   });
