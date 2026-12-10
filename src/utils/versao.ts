@@ -3,7 +3,7 @@
  *
  * Vem do `package.json` por substituição no build (`vite.config.ts`), e não de
  * uma constante mantida à mão: é o mesmo número que nomeia
- * `CEJ-EDITOR-0.3.7.dmg` e que a tag `v0.3.7` carrega, de modo que o redator
+ * `CEJ-EDITOR-0.3.8.dmg` e que a tag `v0.3.8` carrega, de modo que o redator
  * que abre um chamado diz o número do programa que está de fato usando.
  *
  * O valor de reserva cobre quem importe este módulo fora do build do Vite — um
@@ -14,6 +14,6 @@
 export const VERSAO_DO_PROGRAMA: string =
   typeof __VERSAO_DO_PROGRAMA__ === 'string' ? __VERSAO_DO_PROGRAMA__ : '';
 
-/** Como a versão se escreve na tela: "v0.3.7". Vazia quando não se sabe qual é. */
+/** Como a versão se escreve na tela: "v0.3.8". Vazia quando não se sabe qual é. */
 export const rotuloDaVersao = (versao: string = VERSAO_DO_PROGRAMA): string =>
   versao ? `v${versao}` : '';

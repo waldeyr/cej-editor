@@ -18,7 +18,7 @@ O CEJ-EDITOR é uma aplicação Web e Desktop (Electron) destinada ao suporte à
 - **Importação de Word**: Conversão local de documentos DOCX para HTML antes da classificação legislativa, preservando parágrafos e tabelas compatíveis.
 - **Controle de Histórico**: Pilha de histórico para desfazer e refazer alterações (até 50 estados) via interface e atalhos de teclado (`Ctrl+Z` e `Ctrl+Y`).
 - **Validação Normativa**: Verificação de consistência e sequenciamento numérico dos dispositivos em tempo real.
-- **Versão à vista**: A barra de estado, no rodapé, fecha com a versão do programa — `v0.3.7` —, que é a mesma do instalador baixado e a mesma da publicação no GitHub. É o número a informar ao relatar um defeito.
+- **Versão à vista**: A barra de estado, no rodapé, fecha com a versão do programa — `v0.3.8` —, que é a mesma do instalador baixado e a mesma da publicação no GitHub. É o número a informar ao relatar um defeito.
 
 ## Interface do Usuário
 
@@ -96,8 +96,8 @@ npm run build:desktop
 ```
 
 Os artefatos gerados serão salvos no diretório `dist-desktop/`, com a versão no nome
-de cada arquivo — `CEJ-EDITOR-0.3.7.dmg`, `CEJ-EDITOR Setup 0.3.7.exe`,
-`CEJ-EDITOR-0.3.7.AppImage` e assim por diante.
+de cada arquivo — `CEJ-EDITOR-0.3.8.dmg`, `CEJ-EDITOR Setup 0.3.8.exe`,
+`CEJ-EDITOR-0.3.8.AppImage` e assim por diante.
 
 #### Gerar cada distribuição individualmente
 
@@ -135,7 +135,7 @@ que roda em executores nativos de cada plataforma.
 
 ## Versão e Publicação
 
-A versão corrente é a **v0.3.7**, declarada como `0.3.7` no `package.json`. A numeração
+A versão corrente é a **v0.3.8**, declarada como `0.3.8` no `package.json`. A numeração
 foi reiniciada abaixo de 1.0 para refletir a maturidade real do editor: a marca 1.0
 fica reservada para quando o ciclo completo — importar, redigir, validar e exportar —
 estiver homologado pela área técnica.

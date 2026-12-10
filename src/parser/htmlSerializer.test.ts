@@ -74,12 +74,20 @@ describe('exportação para o Portal da Legislação', () => {
     rawText: 'A norma remete ao art. 2º.',
   };
 
-  it('cria uma página responsiva com sumário e conserva a marcação do ato', () => {
+  it('cria uma página no padrão oficial do Portal da Legislação e conserva a marcação do ato', () => {
     const html = serializeToPortalHtml({ ...doc, blocks: [artigo] });
+    const { parsed } = parsePortalHtml(html);
 
     expect(html).toContain('<meta charset="UTF-8">');
-    expect(html).toContain('<header class="cabecalho">');
-    expect(html).toContain('<nav class="sumario" aria-label="Sumário de artigos">');
+    expect(parsed.querySelector('header.cabecalho img.brasao')?.getAttribute('src')).toBe(
+      'https://portaldalegislacao.presidencia.gov.br/_assets/brasao.svg'
+    );
+    expect(parsed.querySelector('.ferramentas button[data-fonte="-"]')?.textContent).toBe('A−');
+    expect(parsed.querySelector('.ferramentas button[data-fonte="+"]')?.textContent).toBe('A+');
+    expect(parsed.querySelector('.ferramentas button.imprimir')).not.toBeNull();
+    expect(parsed.querySelector('nav.sumario[aria-label="Sumário de artigos"]')).not.toBeNull();
+    expect(parsed.querySelector('nav.sumario details')?.hasAttribute('open')).toBe(false);
+    expect(parsed.querySelector('footer.rodape')).not.toBeNull();
     expect(html).toContain('<a href="#art1">Art. 1º</a>');
     expect(html).toContain('<p id="art1" class="dispositivo dispositivo--artigo"');
     expect(html).toContain('<b>norma</b>');
@@ -89,8 +97,157 @@ describe('exportação para o Portal da Legislação', () => {
   it('não permite que marcação do título escape para os metadados', () => {
     const html = serializeToPortalHtml({ ...doc, title: 'Lei <b>segura</b>' });
 
-    expect(html).toContain('<title>Lei segura - Presidência da República</title>');
+    expect(html).toContain('<title>Lei segura — Presidência da República</title>');
     expect(html).not.toContain('<title>Lei <b>segura</b>');
+  });
+
+  const parsePortalHtml = (html: string) => {
+    const parsed = new DOMParser().parseFromString(html, 'text/html');
+    const css = parsed.querySelector('style')?.textContent || '';
+    const regra = (seletor: string): string => {
+      const escapado = seletor.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return css.match(new RegExp(`^\\s*${escapado}\\s*\\{([^}]*)\\}`, 'm'))?.[1] || '';
+    };
+    return { parsed, css, regra };
+  };
+
+  it('reproduz o cartão centralizado, a tipografia Rawline e a ementa do Decreto nº 12.002/2024', () => {
+    const { css, regra } = parsePortalHtml(serializeToPortalHtml({ ...doc, blocks: [artigo] }));
+
+    expect(css).toContain("--largura-texto:90ch");
+    expect(css).toContain("--largura-pagina:84rem");
+    expect(regra('main')).toContain('max-width:calc(var(--largura-texto) + 2 * var(--recuo-cartao))');
+    expect(regra('main')).toContain('margin-inline:auto');
+    expect(regra('main')).toContain('background:var(--bl-white)');
+    expect(regra('main')).toContain('border-radius:var(--bl-radius-card)');
+    expect(regra('.ementa')).toContain('margin-inline-start:min(50%,max(0px,100% - 30ch))');
+    expect(regra('body')).toContain('font-family:var(--bl-font)');
+  });
+
+  it('usa grade de duas colunas só quando há sumário, com trilho recolhível no desktop', () => {
+    const { parsed, css } = parsePortalHtml(serializeToPortalHtml({ ...doc, blocks: [artigo] }));
+    const pagina = parsed.querySelector('.pagina');
+    const filhos = Array.from(pagina?.children || []).map((el) => el.tagName.toLowerCase());
+
+    expect(pagina?.classList.contains('pagina--com-sumario')).toBe(true);
+    expect(filhos).toEqual(['nav', 'main']);
+    expect(css).toContain('@media (min-width:64em){.pagina--com-sumario{grid-template-columns:auto minmax(0,1fr)}}');
+    expect(css).toContain('.sumario details{width:var(--sumario-trilho)');
+    expect(css).toContain('.sumario details[open]{width:var(--sumario-aberto)}');
+  });
+
+  it.each([
+    ['ato sem dispositivos', []],
+    [
+      'artigo sem âncora',
+      [{ ...artigo, linkName: undefined }],
+    ],
+    [
+      'artigo sem rótulo',
+      [{ ...artigo, numberLabel: undefined }],
+    ],
+    [
+      'apenas dispositivos que não são artigo',
+      [
+        {
+          id: 'p1',
+          type: 'TEXTO_LIVRE' as const,
+          linkName: 'p1',
+          content: 'Texto livre do ato.',
+          rawText: 'Texto livre do ato.',
+        },
+      ],
+    ],
+  ])('não ativa a coluna lateral do sumário quando ele está ausente (%s)', (_caso, blocks) => {
+    const { parsed, regra } = parsePortalHtml(serializeToPortalHtml({ ...doc, blocks }));
+    const pagina = parsed.querySelector('.pagina');
+
+    expect(parsed.querySelector('nav.sumario')).toBeNull();
+    expect(pagina?.classList.contains('pagina--com-sumario')).toBe(false);
+    expect(Array.from(pagina?.children || []).map((el) => el.tagName.toLowerCase())).toEqual(['main']);
+    expect(regra('.pagina')).toContain('grid-template-columns:minmax(0,1fr)');
+  });
+
+  it('oculta elementos de navegação na impressão e libera largura do cartão', () => {
+    const { css } = parsePortalHtml(serializeToPortalHtml({ ...doc, blocks: [artigo] }));
+    const print = css.trim().match(/@media print\{([\s\S]*)\}$/)?.[1] || '';
+
+    expect(print).toContain('.pular-para,.ferramentas,.sumario,.trilha-linha,.rodape{display:none}');
+    expect(print).toContain('.pagina{display:block;padding:0}');
+    expect(print).toContain('main{max-width:none;padding:0;border:0;border-radius:0;box-shadow:none}');
+  });
+
+  it('mantém o sumário fixo rolável em atos longos e pinta apenas remissões com href', () => {
+    const { css } = parsePortalHtml(serializeToPortalHtml({ ...doc, blocks: [artigo] }));
+
+    expect(css).toContain('max-height:calc(100vh - var(--gap) * 2);overflow-y:auto');
+    expect(css).toContain('a:where([href]){color:var(--bl-blue);');
+    expect(css).toContain('.texto a[href],.texto a[href] *{color:var(--bl-blue) !important}');
+    expect(css).not.toContain('.texto a, .texto a *');
+  });
+
+  it('coloca os anexos depois do fecho e das assinaturas, como no ato publicado', () => {
+    const anexo: LegislativeBlock = {
+      id: 'anexo-1',
+      type: 'ANEXO',
+      numberLabel: 'ANEXO I',
+      content: 'QUADRO DEMONSTRATIVO',
+      rawText: 'QUADRO DEMONSTRATIVO',
+    };
+    const itemDoAnexo: LegislativeBlock = {
+      id: 'anexo-item',
+      type: 'TEXTO_LIVRE',
+      content: 'Conteúdo do anexo.',
+      rawText: 'Conteúdo do anexo.',
+    };
+    const html = serializeToPortalHtml({
+      ...doc,
+      blocks: [artigo, anexo, itemDoAnexo],
+      assinaturas: ['MARIA DA SILVA'],
+    });
+
+    const posArtigo = html.indexOf('Art. 1º');
+    const posFecho = html.indexOf('Brasília, 4 de agosto de 2026.');
+    const posAssinatura = html.indexOf('MARIA DA SILVA');
+    const posAnexo = html.indexOf('ANEXO I');
+    const posConteudoAnexo = html.indexOf('Conteúdo do anexo.');
+
+    expect(posArtigo).toBeGreaterThan(-1);
+    expect(posFecho).toBeGreaterThan(posArtigo);
+    expect(posAssinatura).toBeGreaterThan(posFecho);
+    expect(posAnexo).toBeGreaterThan(posAssinatura);
+    expect(posConteudoAnexo).toBeGreaterThan(posAnexo);
+  });
+
+  it('envolve agrupador citado em div.alteracao com aspas e (NR)', () => {
+    const capituloCitado: LegislativeBlock = {
+      id: 'cap-citado',
+      type: 'CAPITULO',
+      numberLabel: 'CAPÍTULO II',
+      content: 'DAS DISPOSIÇÕES ALTERADAS',
+      rawText: 'DAS DISPOSIÇÕES ALTERADAS',
+      citacao: 'unica',
+      novaRedacao: true,
+    };
+    const html = serializeToPortalHtml({ ...doc, blocks: [capituloCitado] });
+
+    expect(html).toContain('<div class="alteracao"><h2>“<span class="rotulo">CAPÍTULO II</span>  - DAS DISPOSIÇÕES ALTERADAS” (NR)</h2></div>');
+  });
+
+  it('negrita ordem de execução sem marcação e omite partes fixas vazias', () => {
+    const semPartes = serializeToPortalHtml({
+      ...doc,
+      ementa: '',
+      preambulo: '',
+      ordemExecucao: 'DECRETA:',
+      fecho: '',
+    });
+    const { parsed } = parsePortalHtml(semPartes);
+
+    expect(parsed.querySelector('.ementa')).toBeNull();
+    expect(parsed.querySelector('.preambulo')).toBeNull();
+    expect(parsed.querySelector('.data-assinatura')).toBeNull();
+    expect(parsed.querySelector('.ordem-execucao')?.innerHTML).toBe('<b>DECRETA:</b>');
   });
 });
 

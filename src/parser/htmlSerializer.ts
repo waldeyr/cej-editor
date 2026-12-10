@@ -23,6 +23,7 @@ import {
   fechaAspas,
   preencherCitacoes,
 } from '../utils/citacoes';
+import { PORTAL_BRASAO_URL, PORTAL_CSS, PORTAL_SCRIPT } from './portalHtmlTemplate';
 
 /**
  * Serializa a AST do Documento Legislativo para a string HTML padrão Planalto (temp/d13090.html).
@@ -203,7 +204,9 @@ const marcaDeAncoragem = (block: LegislativeBlock): string =>
 const rotuloDoPortal = (block: LegislativeBlock): string => {
   if (!block.numberLabel) return '';
   const rotulo = escaparHtml(block.numberLabel);
-  return `<span class="rotulo">${block.identificadorTachado ? `<s>${rotulo}</s>` : rotulo}</span> `;
+  return block.identificadorTachado
+    ? `<del><span class="rotulo">${rotulo}</span></del> `
+    : `<span class="rotulo">${rotulo}</span> `;
 };
 
 function serializePortalBlock(block: LegislativeBlock): string {
@@ -211,24 +214,30 @@ function serializePortalBlock(block: LegislativeBlock): string {
   const align = block.align || defaultAlignForBlockType(block.type);
   const aspasAbrem = abreAspas(block) ? ASPAS_ABRE : '';
   const aspasFecham = fechaAspas(block) ? ASPAS_FECHA : '';
-  const novaRedacao = block.novaRedacao ? ' <span class="nova-redacao">(NR)</span>' : '';
+  const novaRedacao = block.novaRedacao ? ' (NR)' : '';
   const rotulo = rotuloDoPortal(block);
 
   if (block.type === 'TABELA') {
-    return `<div${anchor} class="bloco bloco--tabela">${block.content}</div>`;
+    const tabela = block.content.replace(/<table(?=\s|>)/i, (tag) =>
+      /\bclass\s*=/i.test(block.content.slice(0, 120)) ? tag : `${tag} class="quadro"`
+    );
+    return `<div${anchor} class="rolagem">${tabela}</div>`;
   }
 
   if (desenhaComoTitulo(block.type)) {
     const separador = block.numberLabel && block.content ? ' - ' : '';
-    return `<h2${anchor} class="agrupador">${rotulo}${separador}${block.content}</h2>`;
+    const titulo = `<h2${anchor}>${aspasAbrem}${rotulo}${separador}${block.content}${aspasFecham}${novaRedacao}</h2>`;
+    return estaEmCitacao(block) ? `<div class="alteracao">${titulo}</div>` : titulo;
   }
 
   const conteudo = `${aspasAbrem}${rotulo}${block.content}${aspasFecham}${novaRedacao}`;
-  const paragrafo = `<p${anchor} class="dispositivo dispositivo--${block.type.toLowerCase()}" style="text-align: ${align}">${conteudo}</p>`;
-  return estaEmCitacao(block) ? `<blockquote class="citacao">${paragrafo}</blockquote>` : paragrafo;
+  const classeAlinhamento = align === 'center' ? ' centralizado' : align === 'left' ? ' sem-recuo' : '';
+  const estiloAlinhamento = align === 'justify' ? '' : ` style="text-align: ${align}"`;
+  const paragrafo = `<p${anchor} class="dispositivo dispositivo--${block.type.toLowerCase()}${classeAlinhamento}"${estiloAlinhamento}>${conteudo}</p>`;
+  return estaEmCitacao(block) ? `<div class="alteracao">${paragrafo}</div>` : paragrafo;
 }
 
-/** Serializa o ato para a leitura responsiva do Portal da Legislação. */
+/** Serializa o ato no padrão oficial de leitura do Portal da Legislação (portaldalegislacao.presidencia.gov.br). */
 export function serializeToPortalHtml(doc: LegislativeDocument): string {
   const titulo = textoDoPortal(doc.title) || textoDoPortal(doc.epigrafe) || 'Ato normativo';
   const descricao = textoDoPortal(doc.ementa).slice(0, 300);
@@ -242,24 +251,39 @@ export function serializeToPortalHtml(doc: LegislativeDocument): string {
     )
     .join('');
   const avisos = doc.avisosPreliminares
-    ? `<aside class="notas" aria-label="Notas e remissões">${doc.avisosPreliminares}</aside>`
+    ? `<div class="notas"><h2 class="apenas-leitor">Notas e remissões</h2><p class="sem-recuo">${doc.avisosPreliminares}</p></div>`
     : '';
+  const plainOrderMatch = doc.ordemExecucao.match(/^<span data-cej-plain-format="true">([\s\S]*)<\/span>$/i);
+  const ordemExecucaoHtml = plainOrderMatch ? plainOrderMatch[1] : doc.ordemExecucao;
+  const ordemExecucaoIsPlain = plainOrderMatch !== null || /<[a-z][^>]*>/i.test(doc.ordemExecucao);
+  const ordemExecucaoPrefix = ordemExecucaoIsPlain ? '' : '<b>';
+  const ordemExecucaoSuffix = ordemExecucaoIsPlain ? '' : '</b>';
+  const ordemExecucaoAlign = resolvedAlignForTarget(doc, 'part:ordemExecucao');
   const ordemExecucao = doc.ordemExecucao
-    ? `<p class="ordem-execucao" style="text-align: ${resolvedAlignForTarget(doc, 'part:ordemExecucao')}">${doc.ordemExecucao}</p>`
+    ? `<p class="ordem-execucao${ordemExecucaoAlign === 'center' ? ' centralizado' : ''}"${ordemExecucaoAlign === 'justify' ? '' : ` style="text-align: ${ordemExecucaoAlign}"`}>${ordemExecucaoPrefix}${ordemExecucaoHtml}${ordemExecucaoSuffix}</p>`
     : '';
+  const preambuloAlign = resolvedAlignForTarget(doc, 'part:preambulo');
+  const fechoAlign = resolvedAlignForTarget(doc, 'part:fecho');
   const assinaturas = doc.assinaturas
-    .map(
-      (assinatura, index) =>
-        `<p class="assinatura${index === 0 ? ' assinatura--chefe' : ''}" style="text-align: ${resolvedAlignForTarget(doc, assinaturaTarget(index))}">${assinatura}</p>`
-    )
-    .join('');
-  const blocos = doc.blocks.map((block) => serializePortalBlock(block)).join('\n');
+    .map((assinatura, index) => {
+      const align = resolvedAlignForTarget(doc, assinaturaTarget(index));
+      return `<p class="assinatura${index === 0 ? ' chefe' : ''}" style="text-align: ${align}">${assinatura}</p>`;
+    })
+    .join('\n');
+  const corte = inicioDoAnexo(doc.blocks);
+  const corpoBlocos = doc.blocks.slice(0, corte).map((block) => serializePortalBlock(block)).join('\n');
+  const anexosBlocos = doc.blocks.slice(corte).map((block) => serializePortalBlock(block)).join('\n');
   const textoPrincipal = [
-    `<p class="preambulo" style="text-align: ${resolvedAlignForTarget(doc, 'part:preambulo')}">${doc.preambulo}</p>`,
+    doc.preambulo
+      ? `<p class="preambulo${preambuloAlign === 'center' ? ' centralizado' : ''}"${preambuloAlign === 'justify' ? '' : ` style="text-align: ${preambuloAlign}"`}>${doc.preambulo}</p>`
+      : '',
     ordemExecucao,
-    blocos,
-    `<p class="fecho" style="text-align: ${resolvedAlignForTarget(doc, 'part:fecho')}">${doc.fecho}</p>`,
+    corpoBlocos,
+    doc.fecho
+      ? `<p class="data-assinatura${fechoAlign === 'center' ? ' centralizado' : ''}"${fechoAlign === 'justify' ? '' : ` style="text-align: ${fechoAlign}"`}>${doc.fecho}</p>`
+      : '',
     assinaturas,
+    anexosBlocos,
   ]
     .filter(Boolean)
     .join('\n');
@@ -271,69 +295,30 @@ export function serializeToPortalHtml(doc: LegislativeDocument): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
 <meta name="description" content="${escaparHtml(descricao)}">
-<title>${escaparHtml(titulo)} - Presidência da República</title>
+<title>${escaparHtml(titulo)} — Presidência da República</title>
 <style>
-  :root { color-scheme: light; --azul: #1b61c9; --tinta: #181d26; --muted: #53606f; --fundo: #f8fafc; --linha: #d8dee8; --vinho: #800000; --largura: 84rem; --leitura: 88ch; }
-  * { box-sizing: border-box; }
-  html { scroll-behavior: smooth; scroll-padding-top: 1.5rem; }
-  body { margin: 0; background: var(--fundo); color: var(--tinta); font-family: Rawline, "Segoe UI", system-ui, sans-serif; font-size: 1rem; line-height: 1.55; letter-spacing: 0; }
-  .pular-para { position: absolute; top: -5rem; left: 1rem; z-index: 5; padding: .6rem .85rem; background: #fff; color: var(--azul); border: 1px solid var(--azul); border-radius: .25rem; }
-  .pular-para:focus { top: 1rem; }
-  .cabecalho { background: #fff; border-bottom: 1px solid var(--linha); box-shadow: 0 2px 16px rgba(24, 29, 38, .06); }
-  .cabecalho__interno { display: flex; align-items: center; gap: 1rem; max-width: var(--largura); margin: auto; padding: .8rem clamp(1rem, 3vw, 2rem); }
-  .marca { display: grid; place-items: center; flex: none; width: 3rem; height: 3rem; color: #fff; background: #1261a0; border-radius: 50%; font-weight: 700; letter-spacing: .06em; }
-  .orgao { min-width: 0; }
-  .orgao p { margin: 0; }
-  .orgao__topo { font-weight: 700; }
-  .orgao__linha { color: var(--muted); font-size: .875rem; }
-  .trilha { max-width: var(--largura); margin: 0 auto; padding: .75rem clamp(1rem, 3vw, 2rem); color: var(--muted); font-size: .875rem; }
-  .pagina { display: grid; grid-template-columns: minmax(0, 17rem) minmax(0, 1fr); gap: clamp(1.5rem, 4vw, 4rem); max-width: var(--largura); margin: 0 auto; padding: .25rem clamp(1rem, 4vw, 3rem) 4rem; }
-  .sumario { align-self: start; position: sticky; top: 1rem; border-left: 3px solid var(--azul); color: var(--muted); }
-  .sumario details { padding-left: 1rem; }
-  .sumario summary { cursor: pointer; color: var(--tinta); font-weight: 700; }
-  .sumario ol { margin: .75rem 0 0; padding-left: 1.1rem; }
-  .sumario li + li { margin-top: .35rem; }
-  a { color: #1559b0; text-decoration-thickness: .08em; text-underline-offset: .16em; }
-  a:hover { color: #0b438a; }
-  main { min-width: 0; max-width: var(--leitura); }
-  .epigrafe { margin: .5rem 0 2rem; color: #102e61; font-size: clamp(1.35rem, 2.6vw, 2rem); line-height: 1.25; text-align: center; text-transform: uppercase; }
-  .ementa { margin: 0 0 1.75rem auto; max-width: 43rem; color: var(--vinho); font-size: 1.05rem; text-align: justify; }
-  .notas { margin: 0 0 1.5rem; padding: .75rem 1rem; border-left: 3px solid var(--azul); background: #edf5ff; font-size: .9375rem; }
-  .texto { font-family: Georgia, "Times New Roman", serif; font-size: 1.0625rem; line-height: 1.65; }
-  .texto p { margin: 0 0 1.1rem; text-align: justify; }
-  .texto .preambulo, .texto .ordem-execucao, .texto .dispositivo { text-indent: 2.25rem; }
-  .texto .rotulo { font-weight: 700; }
-  .texto .agrupador { margin: 2rem 0 1rem; font-family: Rawline, "Segoe UI", system-ui, sans-serif; font-size: 1.05rem; line-height: 1.35; text-align: center; text-transform: uppercase; }
-  .texto .fecho { margin-top: 2rem; text-indent: 0; }
-  .texto .assinatura { margin: 1.75rem 0 0; font-family: Rawline, "Segoe UI", system-ui, sans-serif; font-weight: 600; text-indent: 0; }
-  .texto .assinatura--chefe { margin-top: 2.5rem; }
-  .texto .citacao { margin: 1rem 0 1rem 3rem; padding-left: 1.25rem; border-left: .2rem solid #c5c8d0; }
-  .texto .citacao .dispositivo { text-indent: 0; }
-  .texto .bloco--tabela { overflow-x: auto; margin: 1.5rem 0; }
-  .texto table { width: 100%; border-collapse: collapse; font-family: Rawline, "Segoe UI", system-ui, sans-serif; font-size: .9375rem; }
-  .texto th, .texto td { padding: .55rem .7rem; border: 1px solid #aeb8c5; vertical-align: top; }
-  .texto th { background: #e9edf2; font-weight: 700; }
-  .texto td p, .texto th p { margin: 0; text-indent: 0; }
-  .texto span, .texto font { font-family: inherit !important; font-size: inherit !important; }
-  .texto a, .texto a * { color: #1559b0 !important; }
-  .nova-redacao { font-family: Rawline, "Segoe UI", system-ui, sans-serif; font-size: .875em; white-space: nowrap; }
-  @media (max-width: 48rem) { .pagina { display: block; padding-top: .25rem; } .sumario { position: static; margin: 0 0 1.75rem; } .sumario details { padding-bottom: .75rem; } .epigrafe { margin-top: 0; } .ementa { max-width: none; } .texto { font-size: 1rem; } .texto .citacao { margin-left: 1rem; } }
-  @media print { body { background: #fff; font-size: 11pt; } .cabecalho, .trilha, .sumario { display: none; } .pagina { display: block; max-width: none; padding: 0; } main { max-width: none; } .epigrafe { font-size: 15pt; } .texto { font-size: 11pt; } a { color: inherit; text-decoration: none; } }
+${PORTAL_CSS}
 </style>
 </head>
 <body>
 <a class="pular-para" href="#conteudo">Pular para o conteúdo</a>
-<header class="cabecalho"><div class="cabecalho__interno"><span class="marca" aria-hidden="true">BR</span><div class="orgao"><p class="orgao__topo">Presidência da República</p><p class="orgao__linha">Casa Civil</p><p class="orgao__linha">Secretaria Especial para Assuntos Jurídicos</p></div></div></header>
-<p class="trilha">Portal da Legislação</p>
-<div class="pagina">
-${sumario.length > 0 ? `<nav class="sumario" aria-label="Sumário de artigos"><details open><summary>Sumário (${sumario.length} ${sumario.length === 1 ? 'artigo' : 'artigos'})</summary><ol>${itensDoSumario}</ol></details></nav>` : ''}
+<header class="cabecalho"><div class="cabecalho__interno"><span class="brasao-link"><img class="brasao" src="${PORTAL_BRASAO_URL}" alt="Brasão das Armas Nacionais da República Federativa do Brasil"></span><div class="orgao"><p class="orgao__topo">Presidência da República</p><p class="orgao__linha">Casa Civil</p><p class="orgao__linha">Secretaria Especial para Assuntos Jurídicos</p></div><div class="ferramentas"><button aria-label="Diminuir tamanho do texto" data-fonte="-" type="button">A−</button><button aria-label="Aumentar tamanho do texto" data-fonte="+" type="button">A+</button><button class="imprimir" type="button"><span>Imprimir</span></button></div></div></header>
+<div class="trilha-linha"><p aria-label="Localização deste documento no acervo" class="trilha"><span class="trilha__itens"><span aria-hidden="true" class="trilha__inicio"></span> <span>Portal da Legislação</span> <span class="atual">${escaparHtml(titulo)}</span></span></p></div>
+<div class="pagina${sumario.length > 0 ? ' pagina--com-sumario' : ''}">
+${sumario.length > 0 ? `<nav aria-label="Sumário de artigos" class="sumario"><details><summary><span class="sumario__rotulo">Sumário (${sumario.length} ${sumario.length === 1 ? 'artigo' : 'artigos'})</span></summary><ol>${itensDoSumario}</ol></details></nav>` : ''}
 <main id="conteudo">
 <h1 class="epigrafe" id="epigrafe">${doc.epigrafe}</h1>
-<div class="ementa">${doc.ementa}</div>
+${doc.ementa ? `<div class="ementa"><h2 class="apenas-leitor">Ementa</h2><p><span class="nota">${doc.ementa}</span></p></div>` : ''}
 ${avisos}
-<article class="texto">${textoPrincipal}</article>
+<div class="texto">
+${textoPrincipal}
+</div>
 </main>
 </div>
+<footer class="rodape"><div><p>Presidência da República — Acervo de legislação</p></div></footer>
+<script>
+${PORTAL_SCRIPT}
+</script>
 </body>
 </html>`;
 }
